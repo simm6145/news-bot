@@ -44,7 +44,7 @@ AI가 실패하면 숫자와 헤드라인만이라도 보냅니다.
    - `.github` 폴더는 점으로 시작해서 안 보일 수 있습니다. (맥: Finder에서 `Command + Shift + .`)
    - 그래도 안 올라가면: **Add file → Create new file** 에서 이름 칸에 `.github/workflows/morning.yml` 을 쓰고 같은 이름 파일 내용을 붙여넣어 저장합니다. `close.yml` 도 똑같이 합니다.
 
-### 4단계. 비밀값 3개 등록
+### 4단계. 비밀값 5개 등록
 저장소 **Settings → Secrets and variables → Actions → New repository secret** 에서 하나씩 등록합니다.
 
 | 이름 (Name) | 값 (Secret) |
@@ -52,6 +52,8 @@ AI가 실패하면 숫자와 헤드라인만이라도 보냅니다.
 | `ANTHROPIC_API_KEY` | 1단계의 `sk-ant-...` 키 |
 | `TELEGRAM_BOT_TOKEN` | 봇 토큰 |
 | `TELEGRAM_CHAT_ID` | 2단계의 뉴스방 채팅 ID (마이너스 포함) |
+| `KRX_ID` | KRX(data.krx.co.kr) 아이디 (외국인·기관 순매수용, 주도주 봇과 같은 값) |
+| `KRX_PW` | KRX 비밀번호 |
 
 ### 5단계. 시험해 보기
 1. 저장소 위쪽 **Actions** 탭 → 왼쪽 **아침 시황** → 오른쪽 **Run workflow**.

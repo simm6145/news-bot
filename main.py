@@ -69,6 +69,11 @@ def make(kind, ind_kind, news_kind, hours):
         else:
             body = "- 지표: " + ", ".join(indicators) + "\n- (AI 요약을 만들지 못해 숫자와 헤드라인만 보냅니다)"
 
+    # 모든 줄을 "- "로 시작하게 맞춤
+    body = "\n".join(
+        ("- " + ln.lstrip("-•· ").strip()) if ln.strip() else ""
+        for ln in body.splitlines()
+    ).strip()
     head = TITLES[kind].format(t=f"{now:%y%m%d %H:%M}")
     if MOCK:
         head = "⚠️ [가짜 데이터 시험] 숫자와 뉴스는 모두 지어낸 것입니다\n\n" + head

@@ -39,6 +39,7 @@ def get_news(which, hours=20, mock=False):
                 if when and when < cutoff:
                     continue
                 title = _clean(e.get("title"), 200)
+                title = re.sub(r"\s+-\s+(Reuters|Bloomberg(\.com)?)$", "", title)
                 if not title or title in seen:
                     continue
                 seen.add(title)

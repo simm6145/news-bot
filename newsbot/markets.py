@@ -4,7 +4,6 @@ import datetime as dt
 # (표시 이름, 야후 파이낸스 코드, 종류)  종류: yield=금리(bp 변화), pct=등락률, won=원화 변화
 US = [
     ("미 10년물", "^TNX", "yield"),
-    ("미 2년물", "2YY=F", "yield"),
     ("S&P500", "^GSPC", "pct"),
     ("나스닥", "^IXIC", "pct"),
     ("SOX", "^SOX", "pct"),
@@ -49,6 +48,36 @@ def _yahoo(items):
     return out, last_dates
 
 
+def _us2y():
+    """미 2년물 금리. CNBC에서 먼저, 안 되면 FRED(하루 늦음)."""
+    import requests
+    try:
+        r = requests.get(
+            "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol",
+            params={"symbols": "US2Y", "requestMethod": "itv", "noform": "1", "partnerId": "2",
+                    "fund": "1", "exthrs": "1", "output": "json"},
+            headers={"User-Agent": "Mozilla/5.0"}, timeout=20,
+        )
+        q = r.json()["FormattedQuoteResult"]["FormattedQuote"][0]
+        last = float(str(q["last"]).replace("%", ""))
+        chg = float(str(q["change"]).replace("%", "").replace("UNCH", "0"))
+        return [f"미 2년물 {last:.3f}%({chg*100:+.1f}bp)"]
+    except Exception as e:
+        print(f"  [지표] 미 2년물 CNBC 실패, FRED로 시도: {type(e).__name__} {e}")
+    try:
+        import io
+        import pandas as pd
+        r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2", timeout=20)
+        df = pd.read_csv(io.StringIO(r.text))
+        df = df[pd.to_numeric(df.iloc[:, 1], errors="coerce").notna()]
+        last, prev = float(df.iloc[-1, 1]), float(df.iloc[-2, 1])
+        d = pd.Timestamp(df.iloc[-1, 0])
+        return [f"미 2년물 {last:.2f}%({(last-prev)*100:+.0f}bp, {d:%m/%d})"]
+    except Exception as e:
+        print(f"  [지표 건너뜀] 미 2년물: {type(e).__name__} {e}")
+        return []
+
+
 def _foreign_flow():
     """국내 외국인/기관 순매수(코스피, 최근 5거래일). 실패하면 빈 값."""
     try:
@@ -84,6 +113,7 @@ def get_indicators(which, mock=False):
         from .mockdata import INDICATORS
         return INDICATORS[which], {}
     if which == "us":
-        return _yahoo(US)
+        lines, dates = _yahoo(US)
+        return lines[:1] + _us2y() + lines[1:], dates
     lines, dates = _yahoo(KR)
     return lines + _foreign_flow(), dates
