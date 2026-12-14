@@ -29,7 +29,7 @@ def get_news(which, hours=20, mock=False):
         if use not in (which, "both"):
             continue
         try:
-            r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (news-bot)"})
+            r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"})
             r.raise_for_status()
             feed = feedparser.parse(r.content)
             n = 0
