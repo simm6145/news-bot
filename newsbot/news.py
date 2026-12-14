@@ -7,6 +7,8 @@ import re
 from .sources import FEEDS, MAX_PER_FEED
 
 _TAG = re.compile(r"<[^>]+>")
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
+GN_KW = {"finance": "증시", "economy": "경제", "international": "미국"}
 
 
 def _clean(s, n=300):
@@ -31,7 +33,15 @@ def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
         if "when:1d" in url and hours > 24:  # 구글뉴스 검색 기간도 늘림
             url = url.replace("when:1d", f"when:{-(-hours // 24)}d")
         try:
-            r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"})
+            r = requests.get(url, timeout=20, headers=UA)
+            if r.status_code == 403 and "hankyung.com/feed/" in url:
+                # 한경이 해외 서버(GitHub)를 막을 때: 구글뉴스에서 한경 기사 제목만 받음
+                sec = url.rstrip("/").rsplit("/", 1)[-1]
+                days = max(1, -(-hours // 24))
+                url = (f"https://news.google.com/rss/search?q=site:hankyung.com/article+{GN_KW.get(sec, sec)}"
+                       f"+when:{days}d&hl=ko&gl=KR&ceid=KR:ko")
+                r = requests.get(url, timeout=20, headers=UA)
+                print(f"  [뉴스] 한경 직접 접속 막힘 → 구글뉴스로 대신 받음 ({sec})")
             r.raise_for_status()
             feed = feedparser.parse(r.content)
             n = 0
@@ -41,7 +51,7 @@ def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
                 if when and when < cutoff:
                     continue
                 title = _clean(e.get("title"), 200)
-                title = re.sub(r"\s+-\s+(Reuters|Bloomberg(\.com)?)$", "", title)
+                title = re.sub(r"\s+-\s+(Reuters|Bloomberg(\.com)?|한국경제|한경닷컴)$", "", title)
                 if not title or title in seen:
                     continue
                 seen.add(title)
