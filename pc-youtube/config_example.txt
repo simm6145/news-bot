@@ -1,0 +1,5 @@
+# 이 파일을 복사해서 이름을 config.txt 로 바꾸고, = 뒤에 값을 넣으세요.
+# (GitHub 비밀값에 넣은 것과 같은 값입니다)
+ANTHROPIC_API_KEY=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=-5555064758
