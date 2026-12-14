@@ -41,7 +41,7 @@ PROMPTS = {
 ## 마감
 - 방송에서 언급된 주요 지수·금리·달러·유가 마감 숫자 (언급된 것만)
 ## 변곡점
-- 사용자 메시지에 [나스닥100 선물 변곡점] 목록이 있으면: 목록의 시각마다 한 줄씩, 시간 순서로 "[HH:MM] 나스닥 상승 시작(+x.x%): 원인" 또는 "[HH:MM] 나스닥 하락 전환(-x.x%): 원인" 형태. 시각·방향·%는 목록 값을 그대로 쓰고, 원인은 그 시각 전후 약 20분 자막(뉴스 속보·발언·지표·수급)에서 찾는다. 자막에서 원인을 못 찾으면 "원인: 방송 언급 없음"
+- 사용자 메시지에 [나스닥100 선물 변곡점] 목록이 있으면: 목록의 시각마다 한 줄씩, 시간 순서로 "[HH:MM] 나스닥 상승 가속(+x.x%): 원인" 형태(방향 자리에는 목록의 상승 시작/하락 전환/상승 가속/상승 둔화 등을 그대로, %는 '이후 구간 변화'). 시각·방향·%는 목록 값을 그대로 쓰고, 원인은 그 시각 전후 약 20분 자막(뉴스 속보·발언·지표·수급)에서 찾는다. 자막에서 원인을 못 찾으면 "원인: 방송 언급 없음"
 - 목록이 없으면: 3~8개, 시간 순서. "[방송 시각] 무엇이 어떻게 움직였나 → 원인" 형태
 ## 주요 종목
 - 크게 움직인 종목과 이유 (3~8개, 한 줄에 하나)
@@ -157,11 +157,12 @@ def video_info(vid):
     return title, page, start_at, int(m.group(1)) if m else 0
 
 
-# 변곡점 기준: 그날 방송 시간 동안 (최고-최저) 폭의 PIVOT_SHARE 만큼 되돌리면 변곡점.
+# 변곡점 기준: 그날 방송 시간 동안 (최고-최저) 폭의 PIVOT_SHARE 만큼 흐름에서 벗어나면 변곡점.
 # 조용한 날은 작게, 크게 흔들린 날은 크게 자동 조정. 단 MIN~MAX % 사이로 제한.
+# 방향 전환(상승→하락)뿐 아니라 같은 방향의 가속·둔화(1% 오르다 새 재료로 3%까지)도 잡음.
 PIVOT_SHARE = 0.2
 PIVOT_MIN, PIVOT_MAX = 0.15, 1.0
-MAX_PIVOTS = 8
+MAX_PIVOTS = 10
 
 
 def nasdaq_pivots(start_at, seconds):
@@ -177,37 +178,40 @@ def nasdaq_pivots(start_at, seconds):
     except Exception as ex:
         log("  나스닥 선물 데이터 실패:", type(ex).__name__, ex)
         return ""
-    vals = [c for _, c in closes]
-    day_range = (max(vals) / min(vals) - 1) * 100
-    pct_th = min(PIVOT_MAX, max(PIVOT_MIN, day_range * PIVOT_SHARE))
-    log(f"  나스닥 변동폭 {day_range:.2f}% → 변곡점 기준 {pct_th:.2f}%")
-    # 지그재그: 직전 극점에서 pct_th% 이상 반대로 움직이면 그 극점을 변곡점으로 확정
-    piv = [closes[0]]
-    hi = lo = closes[0]
-    trend = 0
-    for t, c in closes[1:]:
-        if c > hi[1]:
-            hi = (t, c)
-        if c < lo[1]:
-            lo = (t, c)
-        if trend >= 0 and c <= hi[1] * (1 - pct_th / 100) and hi[0] > piv[-1][0]:
-            piv.append(hi)
-            trend, lo = -1, (t, c)
-        elif trend <= 0 and c >= lo[1] * (1 + pct_th / 100) and lo[0] > piv[-1][0]:
-            piv.append(lo)
-            trend, hi = 1, (t, c)
-    piv.append(closes[-1])
-    legs = []  # (시각, 방향, 다음 극점까지 %)
-    for a, b in zip(piv, piv[1:]):
-        pct = (b[1] / a[1] - 1) * 100
-        if abs(pct) >= pct_th:
-            legs.append((a[0], pct))
-    legs = sorted(sorted(legs, key=lambda x: -abs(x[1]))[:MAX_PIVOTS], key=lambda x: x[0])
-    if not legs:
-        return ""
-    lines = [f"- [{t:%H:%M}] {'상승 시작' if p > 0 else '하락 전환'} ({p:+.1f}%, 이후 다음 변곡점까지)" for t, p in legs]
-    log(f"  나스닥 변곡점 {len(legs)}개")
-    return f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 기준 {pct_th:.2f}% 되돌림)\n" + "\n".join(lines)
+    base = closes[0][1]
+    ys = [(c / base - 1) * 100 for _, c in closes]       # 시작 대비 %
+    day_range = max(ys) - min(ys)
+    th = min(PIVOT_MAX, max(PIVOT_MIN, day_range * PIVOT_SHARE))
+    log(f"  나스닥 변동폭 {day_range:.2f}% → 변곡점 기준 {th:.2f}%")
+    # 꺾은선 근사: 가격을 직선 구간들로 나누고, 직선에서 th 이상 벗어나는 곳을 새 꺾임점으로 추가
+    idx = [0, len(ys) - 1]
+    while len(idx) - 2 < MAX_PIVOTS:
+        best, at = 0.0, None
+        for a, b in zip(idx, idx[1:]):
+            for k in range(a + 1, b):
+                line = ys[a] + (ys[b] - ys[a]) * (k - a) / (b - a)
+                d = abs(ys[k] - line)
+                if d > best:
+                    best, at = d, k
+        if at is None or best < th:
+            break
+        idx = sorted(idx + [at])
+    segs = [(ys[b] - ys[a], (b - a) * 5) for a, b in zip(idx, idx[1:])]  # (구간 변화 %, 분)
+    lines = []
+    for j, k in enumerate(idx[:-1]):
+        chg, mins = segs[j]
+        if j == 0:
+            kind = "상승 시작" if chg > 0 else "하락 시작"
+        else:
+            prev, pm = segs[j - 1]
+            if (prev > 0) != (chg > 0):
+                kind = "상승 전환" if chg > 0 else "하락 전환"
+            else:
+                faster = abs(chg) / mins > abs(prev) / pm
+                kind = ("상승" if chg > 0 else "하락") + (" 가속" if faster else " 둔화")
+        lines.append(f"- [{closes[k][0]:%H:%M}] {kind} (이후 {mins}분간 {chg:+.1f}%, 시작 대비 {ys[k]:+.1f}%)")
+    log(f"  나스닥 변곡점 {len(lines)}개")
+    return f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 기준 {th:.2f}%)\n" + "\n".join(lines)
 
 
 def summarize(cfg, kind, title, text):
