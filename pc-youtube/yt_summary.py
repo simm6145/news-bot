@@ -41,7 +41,7 @@ PROMPTS = {
 ## 마감
 - 방송에서 언급된 주요 지수·금리·달러·유가 마감 숫자 (언급된 것만)
 ## 변곡점
-- 사용자 메시지에 [나스닥100 선물 변곡점] 목록이 있으면: 목록의 시각마다 한 줄씩, 시간 순서로 "[HH:MM] 나스닥 상승 가속(+x.x%): 원인" 형태(방향 자리에는 목록의 상승 시작/하락 전환/상승 가속/상승 둔화 등을 그대로, %는 '이후 구간 변화'). 시각·방향·%는 목록 값을 그대로 쓰고, 원인은 그 시각 전후 약 20분 자막(뉴스 속보·발언·지표·수급)에서 찾는다. 자막에서 원인을 못 찾으면 "원인: 방송 언급 없음". 각 변곡점 줄 바로 아래에 "  ↳ " 로 시작하는 줄 하나: 목록의 '같은 구간' 숫자(달러·금·WTI·10년·2년)를 그대로 쓰고, 나스닥과 같이 움직인 의미를 짧게 해석(예: "→ 위험회피, 달러·금리 하락 동반" / "→ 금리 급등이 나스닥 하락 주도" / "→ 다른 자산 반응 작음, 종목 이슈"). 숫자는 바꾸지 않는다
+- 사용자 메시지에 [나스닥100 선물 변곡점] 목록이 있으면: 목록의 시각마다 한 줄씩, 시간 순서로 "[HH:MM] 나스닥 상승 가속(+x.x%): 원인" 형태(방향 자리에는 목록의 상승 시작/하락 전환/상승 가속/상승 둔화 등을 그대로, %는 '이후 구간 변화'). 시각·방향·%는 목록 값을 그대로 쓰고, 원인은 그 시각 전후 약 20분 자막(뉴스 속보·발언·지표·수급)에서 찾는다. 자막에서 원인을 못 찾으면 "원인: 방송 언급 없음". 목록에 '같은 구간' 줄이 있는 변곡점만, 그 줄 바로 아래에 "  ↳ " 로 시작하는 줄 하나(없으면 쓰지 않음): 목록의 '같은 구간' 숫자(달러·금·WTI·10년·2년)를 그대로 쓰고, 나스닥과 같이 움직인 의미를 짧게 해석(예: "→ 위험회피, 달러·금리 하락 동반" / "→ 금리 급등이 나스닥 하락 주도" / "→ 다른 자산 반응 작음, 종목 이슈"). 숫자는 바꾸지 않는다
 - 목록이 없으면: 3~8개, 시간 순서. "[방송 시각] 무엇이 어떻게 움직였나 → 원인" 형태
 ## 주요 종목
 - 크게 움직인 종목과 이유 (3~8개, 한 줄에 하나)
@@ -192,18 +192,26 @@ def _at(series, t):
     return v if v is not None else series[0][1]
 
 
+CROSS_SHARE = 0.3   # 그 자산의 방송 시간 전체 폭 대비 이 비율 이상 움직였을 때만 표시
+CROSS_MIN = {"pct": 0.1, "bp": 1.5, "bp2y": 1.5}   # 너무 작은 움직임은 제외 (%, bp)
+
+
 def cross_text(cross, t0, t1):
+    """변곡점 구간에서 눈에 띄게 같이 움직인 자산만 글로. 없으면 ""."""
     parts = []
     for name, code, how in CROSS:
         if name not in cross:
             continue
+        vals = [c for _, c in cross[name]]
         a, b = _at(cross[name], t0), _at(cross[name], t1)
         if how == "pct":
-            parts.append(f"{name} {(b / a - 1) * 100:+.1f}%")
+            mv, full, txt = (b / a - 1) * 100, (max(vals) / min(vals) - 1) * 100, "{:+.1f}%"
         elif how == "bp":
-            parts.append(f"{name} {(b - a) * 100:+.0f}bp")
+            mv, full, txt = (b - a) * 100, (max(vals) - min(vals)) * 100, "{:+.0f}bp"
         else:
-            parts.append(f"{name} 약{-(b / a - 1) * 100 * 53:+.0f}bp")
+            mv, full, txt = -(b / a - 1) * 100 * 53, (max(vals) / min(vals) - 1) * 100 * 53, "약{:+.0f}bp"
+        if abs(mv) >= CROSS_MIN[how] and abs(mv) >= full * CROSS_SHARE:
+            parts.append(f"{name} " + txt.format(mv))
     return " · ".join(parts)
 
 
@@ -253,10 +261,11 @@ def nasdaq_pivots(start_at, seconds):
                 faster = abs(chg) / mins > abs(prev) / pm
                 kind = ("상승" if chg > 0 else "하락") + (" 가속" if faster else " 둔화")
         lines.append(f"- [{closes[k][0]:%H:%M}] {kind} (이후 {mins}분간 {chg:+.1f}%, 시작 대비 {ys[k]:+.1f}%)")
-        if cross:
-            lines.append(f"    같은 구간: {cross_text(cross, closes[k][0], closes[idx[j + 1]][0])}")
+        ct = cross_text(cross, closes[k][0], closes[idx[j + 1]][0]) if cross else ""
+        if ct:
+            lines.append(f"    같은 구간: {ct}")
     log(f"  나스닥 변곡점 {len(idx) - 1}개")
-    return (f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 기준 {th:.2f}%, '같은 구간'은 그 변곡점부터 다음 변곡점까지 다른 자산 변화)\n"
+    return (f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 기준 {th:.2f}%, '같은 구간'은 그 변곡점부터 다음 변곡점까지 눈에 띄게 같이 움직인 다른 자산만)\n"
             + "\n".join(lines))
 
 
