@@ -1,0 +1,119 @@
+"""Claude(AI)에게 기사와 지표를 주고 시황 글을 받아 옵니다."""
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# 쓰는 AI 모델. 가장 싼 Haiku 5.5 (한 달 약 300~500원).
+# 해석이 아쉬우면 "claude-sonnet-5-5"(월 약 6천원)나 "claude-opus-5-5"(월 약 1.2만원)로 바꾸세요.
+MODEL = os.environ.get("CLAUDE_MODEL") or "claude-haiku-5-5"
+
+FORMATS = {
+    "us": """제목 줄은 쓰지 마라(프로그램이 붙인다). 아래 순서로 쓴다.
+- 지표: (주어진 미국 지표를 / 와 , 로 이어 한 줄로)
+- 구도 변화: ...
+- 이벤트(KST): 앞으로 1~2주 미국 일정
+- (주제별 불릿 4~8개: 연준, 신용, 반도체, 실적, 정책 등 미국 시장 중심)
+- 주문: ...
+- 금리: ...
+- 고민: ...""",
+    "kr_morning": """제목 줄은 쓰지 마라(프로그램이 붙인다). 오늘 국내 장 시작 전 체크포인트를 아래 순서로 쓴다.
+- 지표: (주어진 국내 지표, 전일 기준임을 표시)
+- 오늘 포인트: 밤사이 미국 결과가 오늘 국내 장에 주는 의미 1~2문장
+- 이벤트(KST): 오늘~1주 국내 일정 (만기, 실적, 정책, 수급 이벤트)
+- 미국 영향 업종: ...
+- (국내 주제별 불릿 2~5개: 수급, 업종, 정책, 특징주)
+- 관심: 오늘 지켜볼 업종/주제
+- 고민: ...""",
+    "kr_close": """제목 줄은 쓰지 마라(프로그램이 붙인다). 오늘 국내 장 마감 시황을 아래 순서로 쓴다.
+- 지표: (주어진 국내 지표)
+- 구도 변화: ...
+- 이벤트(KST): 오늘 밤~1주 일정
+- 수급: ...
+- 업종: ...
+- 특징주: ...
+- (그 밖의 주제별 불릿 2~4개)
+- 주문: ...
+- 금리: ...
+- 고민: ...""",
+}
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "body": {"type": "string"},
+        "headline_ids": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["body", "headline_ids"],
+    "additionalProperties": False,
+}
+
+
+def _read(p):
+    p = ROOT / p
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def write_note(kind, indicators, articles, prev_note, today_kst):
+    """kind: us / kr_morning / kr_close. (본문, 고른 기사 번호 목록)을 돌려줍니다.
+    API 키가 없거나 실패하면 (None, [])."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("[AI 키 없음: 요약 없이 숫자와 헤드라인만 보냅니다]")
+        return None, []
+    import anthropic
+
+    arts = "\n".join(
+        f"[{i}] ({a['src']}) {a['title']}" + (f" | {a['summary']}" if a["summary"] else "")
+        for i, a in enumerate(articles)
+    ) or "(기사 없음)"
+    user = f"""오늘(한국시간): {today_kst}
+
+[형식]
+{FORMATS[kind]}
+
+[지표]
+{chr(10).join(indicators) or '(지표 없음)'}
+
+[지난 글]
+{prev_note or '(없음)'}
+
+[기사]
+{arts}
+"""
+    system = _read("prompts/instructions.txt") + "\n\n[문체 예시]\n" + _read("prompts/style_example.txt")
+
+    client = anthropic.Anthropic()
+    try:
+        resp = client.messages.create(
+            model=MODEL,
+            max_tokens=16000,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+        )
+    except anthropic.AuthenticationError:
+        print("[AI 오류] API 키가 틀렸습니다. GitHub 비밀값 ANTHROPIC_API_KEY를 확인하세요.")
+        return None, []
+    except anthropic.PermissionDeniedError as e:
+        print(f"[AI 오류] 권한/결제 문제일 수 있습니다(크레딧 충전 확인): {e}")
+        return None, []
+    except anthropic.APIStatusError as e:
+        print(f"[AI 오류] {e.status_code}: {e}")
+        return None, []
+    except anthropic.APIConnectionError as e:
+        print(f"[AI 오류] 연결 실패: {e}")
+        return None, []
+
+    if resp.stop_reason == "refusal":
+        print("[AI 거절] 이번 회차는 요약 없이 보냅니다.")
+        return None, []
+    text = next((b.text for b in resp.content if b.type == "text"), "")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        print(f"[AI 응답 해석 실패] stop_reason={resp.stop_reason}")
+        return None, []
+    u = resp.usage
+    print(f"  [AI] 입력 {u.input_tokens:,} / 출력 {u.output_tokens:,} 토큰")
+    ids = [i for i in data.get("headline_ids", []) if isinstance(i, int) and 0 <= i < len(articles)]
+    return data["body"].strip(), ids[:5]

@@ -1,0 +1,107 @@
+"""뉴스·시황 봇 실행 파일.
+
+  python main.py morning   → ① 미국 마감 정리 ② 국내 체크포인트 (아침)
+  python main.py close     → 국내 마감 시황 (오후)
+
+MOCK=1 이면 가짜 데이터로 시험, FORCE=1 이면 휴장일 검사를 건너뜁니다.
+"""
+import datetime as dt
+import os
+import sys
+from pathlib import Path
+
+from newsbot import ai, telegram
+from newsbot.markets import get_indicators
+from newsbot.news import get_news
+
+ROOT = Path(__file__).resolve().parent
+NOTES = ROOT / "notes"
+KST = dt.timezone(dt.timedelta(hours=9))
+MOCK = os.environ.get("MOCK") == "1"
+FORCE = os.environ.get("FORCE") == "1"
+
+TITLES = {
+    "us": "🇺🇸 {t} 미국 마감 정리",
+    "kr_morning": "🇰🇷 {t} 국내 체크포인트",
+    "kr_close": "🇰🇷 {t} 시황 (국내 마감)",
+}
+
+
+def _prev(kind):
+    p = NOTES / f"latest_{kind}.txt"
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def _save(kind, text, now):
+    if MOCK:
+        return
+    NOTES.mkdir(exist_ok=True)
+    (NOTES / f"latest_{kind}.txt").write_text(text, encoding="utf-8")
+    d = NOTES / now.strftime("%Y")
+    d.mkdir(exist_ok=True)
+    (d / f"{now:%m%d}_{kind}.txt").write_text(text, encoding="utf-8")
+
+
+def _headlines(articles, ids, n_default=8):
+    picks = [articles[i] for i in ids] if ids else articles[:n_default]
+    if not picks:
+        return ""
+    lines = ["", "", "📰 헤드라인"]
+    for k, a in enumerate(picks, 1):
+        lines.append(f"{k}. [{a['src']}] {a['title']}")
+        if a["link"] and "news.google.com" not in a["link"]:
+            lines.append(f"   {a['link']}")
+    return "\n".join(lines)
+
+
+def make(kind, ind_kind, news_kind, hours):
+    now = dt.datetime.now(KST)
+    print(f"\n### {kind} 만들기 ({now:%Y-%m-%d %H:%M} KST)")
+    indicators, dates = get_indicators(ind_kind, mock=MOCK)
+    articles = get_news(news_kind, hours=hours, mock=MOCK)
+    print(f"  지표 {len(indicators)}개, 기사 {len(articles)}건")
+
+    body, ids = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}")
+    if body is None:
+        if MOCK:
+            from newsbot.mockdata import NOTES as MN
+            body = "- 지표: " + ", ".join(indicators) + "\n" + MN[kind]
+        else:
+            body = "- 지표: " + ", ".join(indicators) + "\n- (AI 요약을 만들지 못해 숫자와 헤드라인만 보냅니다)"
+
+    head = TITLES[kind].format(t=f"{now:%y%m%d %H:%M}")
+    if MOCK:
+        head = "⚠️ [가짜 데이터 시험] 숫자와 뉴스는 모두 지어낸 것입니다\n\n" + head
+    text = head + "\n" + body + _headlines(articles, ids)
+    telegram.send_text(text)
+    _save(kind, body, now)
+    return dates
+
+
+def korea_open_today():
+    """오늘 국내 장이 열렸는지 (코스피 마지막 자료 날짜로 판단). 모르면 True."""
+    try:
+        _, dates = get_indicators("kr")
+        d = dates.get("코스피")
+        return d is None or d == dt.datetime.now(KST).date()
+    except Exception:
+        return True
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "morning"
+    if mode == "morning":
+        make("us", "us", "us", hours=16)
+        make("kr_morning", "kr", "kr", hours=16)
+    elif mode == "close":
+        if not (MOCK or FORCE) and not korea_open_today():
+            print("오늘은 국내 휴장일로 보여 보내지 않습니다.")
+            return
+        make("kr_close", "kr", "kr", hours=9)
+    else:
+        print("사용법: python main.py morning | close")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

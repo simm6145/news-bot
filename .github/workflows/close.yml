@@ -1,0 +1,53 @@
+name: 국내 마감 시황
+
+on:
+  schedule:
+    # 평일 한국시간 오후 3시 40분 (영국 시간 06:40)
+    # GitHub 사정으로 10~30분 늦게 시작될 수 있습니다.
+    - cron: "40 6 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mock:
+        description: "가짜 데이터로 시험만 해보기"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: notes
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 프로그램 준비
+        run: pip install -r requirements.txt
+      - name: 시황 만들어 보내기
+        env:
+          PYTHONUNBUFFERED: "1"
+          MOCK: ${{ inputs.mock && '1' || '0' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python main.py close
+      - name: 보낸 글 저장 (다음 글의 '구도 변화' 비교용)
+        if: always() && inputs.mock != true
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add notes || exit 0
+          git diff --cached --quiet && exit 0
+          git commit -q -m "시황 저장 $(date +%F)"
+          git pull -q --rebase origin main
+          git push -q

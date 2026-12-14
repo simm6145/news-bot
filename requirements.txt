@@ -1,0 +1,6 @@
+anthropic>=2.20
+feedparser
+yfinance
+pykrx
+pandas
+requests
