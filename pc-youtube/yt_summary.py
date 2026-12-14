@@ -2,6 +2,7 @@
 
   python yt_summary.py          새 영상을 찾아 요약해서 보냄 (예약 작업이 매시간 실행)
   python yt_summary.py --test   가짜 자막으로 AI·텔레그램 연결만 시험
+  python yt_summary.py --video 영상주소   그 영상 하나만 요약해서 보냄 (예: 지난 라이브 다시 받기)
 
 설정은 같은 폴더의 config.txt 에 적습니다.
 """
@@ -160,6 +161,29 @@ def main():
         s = summarize(cfg, "live", "가짜 영상", fake) or "(AI 응답 없음)"
         send(cfg, "⚠️ [가짜 데이터 시험] 유튜브 요약 연결 확인용입니다\n\n🎥 [시험] 가짜 영상\n" + s)
         log("시험 완료: 뉴스방을 확인하세요.")
+        return
+    if "--video" in sys.argv:
+        arg = sys.argv[sys.argv.index("--video") + 1]
+        m = re.search(r"(?:v=|youtu\.be/|live/|shorts/)([\w-]{11})", arg)
+        vid = m.group(1) if m else arg[-11:]
+        name, kind, title = "유튜브", "live", vid
+        try:  # 제목과 채널 알아내기
+            page = requests.get(f"https://www.youtube.com/watch?v={vid}", headers=UA, timeout=20).text
+            title = (re.findall(r'<meta name="title" content="([^"]+)"', page) or [vid])[0]
+            for n, cid, must, k in CHANNELS:
+                if cid in page:
+                    name, kind = n, k
+                    break
+        except Exception as ex:
+            log("  제목 확인 실패:", ex)
+        log("지정 영상:", title)
+        text = transcript(vid)
+        if not text:
+            log("  자막을 받지 못했습니다.")
+            return
+        s = summarize(cfg, kind, title, text)
+        send(cfg, f"🎥 [{name}] {title}\nhttps://youtu.be/{vid}\n\n{s}")
+        log("  보냄")
         return
     done = json.loads(DONE.read_text(encoding="utf-8")) if DONE.exists() else {}
     for name, cid, must, kind in CHANNELS:
