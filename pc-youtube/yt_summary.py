@@ -7,6 +7,7 @@
 설정은 같은 폴더의 config.txt 에 적습니다.
 """
 import datetime as dt
+import html
 import json
 import re
 import sys
@@ -201,7 +202,7 @@ def main():
         name, kind, title = "유튜브", "live", vid
         try:  # 제목과 채널 알아내기
             page = requests.get(f"https://www.youtube.com/watch?v={vid}", headers=UA, timeout=20).text
-            title = (re.findall(r'<meta name="title" content="([^"]+)"', page) or [vid])[0]
+            title = html.unescape((re.findall(r'<meta name="title" content="([^"]+)"', page) or [vid])[0])
             for n, cid, must, k in CHANNELS:
                 if cid in page:
                     name, kind = n, k
