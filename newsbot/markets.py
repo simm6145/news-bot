@@ -107,6 +107,42 @@ def _foreign_flow():
         return []
 
 
+def _krx_main_flow(param):
+    """KRX 첫 화면의 '투자자별 매매동향' (로그인 불필요, 최근 거래일 1일).
+    {'외국인': 조원, '기관': 조원, 'date': 'YYYYMMDD'}"""
+    import requests
+    r = requests.post(
+        "https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd",
+        data={"bld": "dbms/MDC/MAIN/MDCMAIN00103", **param},
+        headers={"User-Agent": "Mozilla/5.0", "Referer": "https://data.krx.co.kr/contents/MDC/MAIN/main/index.cmd",
+                 "X-Requested-With": "XMLHttpRequest"},
+        timeout=20,
+    )
+    out = {}
+    for row in r.json()["output"]:
+        name = row["INVST_TP"].split("(")[0]
+        out[name] = float(str(row["NETBID_TRDVAL"]).replace(",", "") or 0) / 1000  # 십억원 → 조원
+        out["date"] = row.get("TRD_DD", "")
+    return out
+
+
+def _combined_flow():
+    """외국인·기관: 코스피 현물 + 코스피200 선물 합산 (주식선물은 아직 출처 없음)."""
+    try:
+        spot = _krx_main_flow({"mktId": "STK"})
+        fut = _krx_main_flow({"prodId": "KRDRVFUK2I"})
+        d = spot.get("date", "")
+        tag = f", {d[4:6]}/{d[6:]}" if d else ""
+        lines = []
+        for who in ("외국인", "기관"):
+            a, b = spot.get(who, 0), fut.get(who, 0)
+            lines.append(f"{who} 합산(코스피+선물{tag}) {a+b:+.2f}조 = 코스피 {a:+.2f}조 / 선물 {b:+.2f}조")
+        return lines
+    except Exception as e:
+        print(f"  [지표 건너뜀] 현물+선물 합산: {type(e).__name__} {e}")
+        return []
+
+
 def get_indicators(which, mock=False):
     """which: 'us' 또는 'kr'. (지표 글 목록, 마지막 거래일 사전)을 돌려줍니다."""
     if mock:
@@ -116,4 +152,4 @@ def get_indicators(which, mock=False):
         lines, dates = _yahoo(US)
         return lines[:1] + _us2y() + lines[1:], dates
     lines, dates = _yahoo(KR)
-    return lines + _foreign_flow(), dates
+    return lines + _foreign_flow() + _combined_flow(), dates
