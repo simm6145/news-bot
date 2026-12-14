@@ -5,10 +5,16 @@ for handle in ["futuresnow","mkmedia_live"]:
     t=requests.get(f"https://www.youtube.com/@{handle}",headers=h,timeout=20).text
     cid=(re.findall(r'"externalId":"(UC[\w-]{22})"',t) or re.findall(r'channel_id=(UC[\w-]{22})',t) or [None])[0]
     print("CH",handle,cid)
-    f=feedparser.parse(requests.get(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}",headers=h,timeout=20).content)
-    for e in f.entries[:8]:
-        print("  V",e.published,e.yt_videoid,e.title)
-    vids += [(handle,e.yt_videoid,e.title) for e in f.entries[:8]]
+    r=requests.get(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}",headers=h,timeout=20)
+    print("  FEED",r.status_code,len(r.content))
+    for tab in ["streams","videos"]:
+        t=requests.get(f"https://www.youtube.com/@{handle}/{tab}",headers=h,timeout=20).text
+        items=re.findall(r'"videoId":"([\w-]{11})".{0,400}?"title":\{"runs":\[\{"text":"([^"]+)"',t)
+        seen=set()
+        for vid,title in items:
+            if vid in seen: continue
+            seen.add(vid); print("  V",tab,vid,title[:80]); vids.append((handle,vid,title))
+            if len(seen)>=6: break
 from youtube_transcript_api import YouTubeTranscriptApi
 api=YouTubeTranscriptApi()
 tested=0
