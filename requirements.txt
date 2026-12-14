@@ -4,3 +4,4 @@ yfinance
 pykrx
 pandas
 requests
+lxml

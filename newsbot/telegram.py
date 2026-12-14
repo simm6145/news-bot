@@ -10,6 +10,9 @@ def send_text(text):
     print("=" * 60)
     print(text)
     print("=" * 60)
+    if os.environ.get("DRY") == "1":
+        print("[시험 모드: 텔레그램으로 보내지 않았습니다]")
+        return
     if not TOKEN or not CHAT:
         print("[텔레그램 설정 없음: 화면에만 출력했습니다]")
         return

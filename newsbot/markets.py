@@ -1,5 +1,6 @@
 """숫자(지표) 가져오기. 하나가 실패해도 나머지는 계속합니다."""
 import datetime as dt
+import re
 
 # (표시 이름, 야후 파이낸스 코드, 종류)  종류: yield=금리(bp 변화), pct=등락률, won=원화 변화
 US = [
@@ -143,6 +144,39 @@ def _combined_flow():
         return []
 
 
+def _deposit_credit():
+    """고객예탁금·신용잔고 추이 (네이버 증시자금동향, 금융투자협회 자료, 1~2일 늦음). 단위 조원."""
+    import io
+    import pandas as pd
+    import requests
+    try:
+        r = requests.get("https://finance.naver.com/sise/sise_deposit.naver",
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+        r.encoding = "euc-kr"
+        tables = pd.read_html(io.StringIO(r.text))
+        t = next(t for t in tables if "고객예탁금" in str(t.columns) or "고객예탁금" in t.to_string())
+        rows = []
+        for _, row in t.iterrows():
+            vals = [str(v) for v in row.tolist()]
+            if not re.match(r"\d{2}\.\d{2}\.\d{2}", vals[0]):
+                continue
+            nums = [float(v.replace(",", "")) for v in vals[1:5]]
+            rows.append((vals[0], nums[0], nums[2]))  # 날짜, 고객예탁금(억), 신용잔고(억)
+        if len(rows) < 2:
+            raise ValueError(f"자료 부족: {t.head(3).to_string()}")
+        d0, dep0, cr0 = rows[0]
+        _, dep1, cr1 = rows[1]
+        _, dep5, cr5 = rows[min(5, len(rows) - 1)]
+        f = lambda x: x / 10000  # 억 → 조
+        return [
+            f"고객예탁금 {f(dep0):.1f}조(전일 {f(dep0-dep1):+.2f}조, 5일 {f(dep0-dep5):+.2f}조, {d0[3:]})",
+            f"신용잔고 {f(cr0):.1f}조(전일 {f(cr0-cr1):+.2f}조, 5일 {f(cr0-cr5):+.2f}조, {d0[3:]})",
+        ]
+    except Exception as e:
+        print(f"  [지표 건너뜀] 고객예탁금/신용잔고: {type(e).__name__} {e}")
+        return []
+
+
 def get_indicators(which, mock=False):
     """which: 'us' 또는 'kr'. (지표 글 목록, 마지막 거래일 사전)을 돌려줍니다."""
     if mock:
@@ -152,4 +186,4 @@ def get_indicators(which, mock=False):
         lines, dates = _yahoo(US)
         return lines[:1] + _us2y() + lines[1:], dates
     lines, dates = _yahoo(KR)
-    return lines + _foreign_flow() + _combined_flow(), dates
+    return lines + _foreign_flow() + _combined_flow() + _deposit_credit(), dates

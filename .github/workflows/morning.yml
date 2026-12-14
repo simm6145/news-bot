@@ -11,6 +11,10 @@ on:
         description: "가짜 데이터로 시험만 해보기"
         type: boolean
         default: false
+      dry:
+        description: "텔레그램으로 보내지 않고 실행 기록에만 남기기"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -35,6 +39,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           MOCK: ${{ inputs.mock && '1' || '0' }}
+          DRY: ${{ inputs.dry && '1' || '0' }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           KRX_ID: ${{ secrets.KRX_ID }}
@@ -43,7 +48,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py morning
       - name: 보낸 글 저장 (다음 글의 '주요 변화' 비교용)
-        if: always() && inputs.mock != true
+        if: always() && inputs.mock != true && inputs.dry != true
         continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
