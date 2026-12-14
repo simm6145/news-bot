@@ -34,12 +34,6 @@ def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
             url = url.replace("when:1d", f"when:{-(-hours // 24)}d")
         try:
             r = requests.get(url, timeout=20, headers=UA)
-            if r.status_code >= 400 and "edaily.co.kr" in url:
-                days = max(1, -(-hours // 24))
-                kw = "증시" if "stock" in url else "경제"
-                url = f"https://news.google.com/rss/search?q=site:edaily.co.kr+{kw}+when:{days}d&hl=ko&gl=KR&ceid=KR:ko"
-                r = requests.get(url, timeout=20, headers=UA)
-                print(f"  [뉴스] 이데일리 RSS 실패 → 구글뉴스로 대신 받음 ({kw})")
             if r.status_code == 403 and "hankyung.com/feed/" in url:
                 # 한경이 해외 서버(GitHub)를 막을 때: 구글뉴스에서 한경 기사 제목만 받음
                 sec = url.rstrip("/").rsplit("/", 1)[-1]
