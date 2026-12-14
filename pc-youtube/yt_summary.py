@@ -3,6 +3,7 @@
   python yt_summary.py          새 영상을 찾아 요약해서 보냄 (예약 작업이 매시간 실행)
   python yt_summary.py --test   가짜 자막으로 AI·텔레그램 연결만 시험
   python yt_summary.py --video 영상주소   그 영상 하나만 요약해서 보냄 (예: 지난 라이브 다시 받기)
+  python yt_summary.py --video 영상주소 --pivots   AI·전송 없이 나스닥 변곡점만 화면에 표시 (비용 0원)
 
 설정은 같은 폴더의 config.txt 에 적습니다.
 """
@@ -31,7 +32,7 @@ LOOKBACK_HOURS = 30          # 최근 몇 시간 안에 올라온 영상만
 MODEL = "claude-haiku-5-5"   # 가장 싼 모델. 더 깊게 원하면 "claude-sonnet-5-5"
 
 PROMPTS = {
-    "live": """아래는 미국 증시 라이브 방송의 자동 자막이다(앞의 [시:분:초]는 방송 경과 시간).
+    "live": """아래는 미국 증시 라이브 방송의 자동 자막이다(앞의 [시각]은 한국 시각 HH:MM, 방송 시작 시각을 모르면 방송 경과 시간).
 한국 개인 투자자가 방송을 안 보고도 흐름을 알 수 있게 정리한다. 가장 중요한 것은 "지수와 주요 종목이 크게 움직인 변곡점마다 무슨 일이 있었는지"다.
 
 형식: 소제목 줄은 "## 소제목", 그 아래 내용 줄은 "- "로 시작(명사형으로 짧게). 소제목은 아래 순서 그대로.
@@ -40,7 +41,8 @@ PROMPTS = {
 ## 마감
 - 방송에서 언급된 주요 지수·금리·달러·유가 마감 숫자 (언급된 것만)
 ## 변곡점
-- 3~8개, 시간 순서. 각 줄은 "[방송 시각] 무엇이 어떻게 움직였나 → 원인(뉴스·발언·지표·수급)" 형태
+- 사용자 메시지에 [나스닥100 선물 변곡점] 목록이 있으면: 목록의 시각마다 한 줄씩, 시간 순서로 "[HH:MM] 나스닥 상승 시작(+x.x%): 원인" 또는 "[HH:MM] 나스닥 하락 전환(-x.x%): 원인" 형태. 시각·방향·%는 목록 값을 그대로 쓰고, 원인은 그 시각 전후 약 20분 자막(뉴스 속보·발언·지표·수급)에서 찾는다. 자막에서 원인을 못 찾으면 "원인: 방송 언급 없음"
+- 목록이 없으면: 3~8개, 시간 순서. "[방송 시각] 무엇이 어떻게 움직였나 → 원인" 형태
 ## 주요 종목
 - 크게 움직인 종목과 이유 (3~8개, 한 줄에 하나)
 ## 이슈
@@ -112,8 +114,9 @@ def recent_videos(channel_id, must):
     return out
 
 
-def transcript(video_id):
-    """자동 자막을 [시:분:초] 붙여 30초 단위로 묶어서 돌려줌. 아직 없으면 None."""
+def transcript(video_id, start_at=None):
+    """자동 자막을 30초 단위로 묶어 [시각]을 붙여 돌려줌. 아직 없으면 None.
+    start_at(방송 시작 시각)을 알면 [한국 시각 HH:MM], 모르면 [경과 시:분:초]."""
     from youtube_transcript_api import YouTubeTranscriptApi
     try:
         tr = YouTubeTranscriptApi().fetch(video_id, languages=["ko", "en"])
@@ -126,11 +129,78 @@ def transcript(video_id):
             start = s.start
         cur.append(s.text.replace("\n", " "))
         if s.start - start >= 30:
-            lines.append(f"[{time.strftime('%H:%M:%S', time.gmtime(start))}] " + " ".join(cur))
+            lines.append(f"[{stamp(start, start_at)}] " + " ".join(cur))
             cur, start = [], None
     if cur:
-        lines.append(f"[{time.strftime('%H:%M:%S', time.gmtime(start or 0))}] " + " ".join(cur))
+        lines.append(f"[{stamp(start or 0, start_at)}] " + " ".join(cur))
     return "\n".join(lines)
+
+
+def stamp(sec, start_at):
+    if start_at:
+        return (start_at + dt.timedelta(seconds=sec)).astimezone(KST).strftime("%H:%M")
+    return time.strftime("%H:%M:%S", time.gmtime(sec))
+
+
+def video_info(vid):
+    """(제목, 채널 페이지 텍스트, 방송 시작 시각 UTC 또는 None, 길이 초)"""
+    page = requests.get(f"https://www.youtube.com/watch?v={vid}", headers=UA, timeout=20).text
+    title = html.unescape((re.findall(r'<meta name="title" content="([^"]+)"', page) or [vid])[0])
+    start_at = None
+    m = re.search(r'"startTimestamp":"([^"]+)"', page) or re.search(r'itemprop="startDate" content="([^"]+)"', page)
+    if m:
+        try:
+            start_at = dt.datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).astimezone(dt.timezone.utc)
+        except ValueError:
+            pass
+    m = re.search(r'"lengthSeconds":"(\d+)"', page)
+    return title, page, start_at, int(m.group(1)) if m else 0
+
+
+PIVOT_PCT = 0.35   # 이 % 이상 되돌려야 변곡점으로 봄 (작을수록 변곡점이 많아짐)
+MAX_PIVOTS = 8
+
+
+def nasdaq_pivots(start_at, seconds):
+    """방송 시간 동안 나스닥100 선물(NQ=F) 5분봉에서 변곡점을 찾아 글로 돌려줌. 실패하면 ""."""
+    try:
+        import yfinance as yf
+        end = start_at + dt.timedelta(seconds=max(seconds, 3600))
+        df = yf.Ticker("NQ=F").history(start=start_at - dt.timedelta(minutes=10), end=end, interval="5m")
+        if df is None or len(df) < 10:
+            log("  나스닥 선물 데이터 없음")
+            return ""
+        closes = [(i.tz_convert(KST), float(c)) for i, c in df["Close"].items()]
+    except Exception as ex:
+        log("  나스닥 선물 데이터 실패:", type(ex).__name__, ex)
+        return ""
+    # 지그재그: 직전 극점에서 PIVOT_PCT% 이상 반대로 움직이면 그 극점을 변곡점으로 확정
+    piv = [closes[0]]
+    hi = lo = closes[0]
+    trend = 0
+    for t, c in closes[1:]:
+        if c > hi[1]:
+            hi = (t, c)
+        if c < lo[1]:
+            lo = (t, c)
+        if trend >= 0 and c <= hi[1] * (1 - PIVOT_PCT / 100) and hi[0] > piv[-1][0]:
+            piv.append(hi)
+            trend, lo = -1, (t, c)
+        elif trend <= 0 and c >= lo[1] * (1 + PIVOT_PCT / 100) and lo[0] > piv[-1][0]:
+            piv.append(lo)
+            trend, hi = 1, (t, c)
+    piv.append(closes[-1])
+    legs = []  # (시각, 방향, 다음 극점까지 %)
+    for a, b in zip(piv, piv[1:]):
+        pct = (b[1] / a[1] - 1) * 100
+        if abs(pct) >= PIVOT_PCT:
+            legs.append((a[0], pct))
+    legs = sorted(sorted(legs, key=lambda x: -abs(x[1]))[:MAX_PIVOTS], key=lambda x: x[0])
+    if not legs:
+        return ""
+    lines = [f"- [{t:%H:%M}] {'상승 시작' if p > 0 else '하락 전환'} ({p:+.1f}%, 이후 다음 변곡점까지)" for t, p in legs]
+    log(f"  나스닥 변곡점 {len(legs)}개")
+    return "[나스닥100 선물 변곡점] (5분봉, 한국 시각)\n" + "\n".join(lines)
 
 
 def summarize(cfg, kind, title, text):
@@ -140,7 +210,7 @@ def summarize(cfg, kind, title, text):
         model=cfg.get("CLAUDE_MODEL") or MODEL,
         max_tokens=8000,
         system=PROMPTS[kind],
-        messages=[{"role": "user", "content": f"영상 제목: {title}\n\n[자막]\n{text}"}],
+        messages=[{"role": "user", "content": f"영상 제목: {title}\n\n{text}"}],
         output_config={"effort": "medium"},
     )
     if resp.stop_reason == "refusal":
@@ -191,7 +261,7 @@ def main():
     cfg = load_config()
     if "--test" in sys.argv:
         fake = "[00:00:00] 가짜 자막입니다. 나스닥이 개장 직후 1% 하락했습니다.\n[01:10:00] 엔비디아가 보도 이후 반등하며 지수도 낙폭을 줄였습니다."
-        s = summarize(cfg, "live", "가짜 영상", fake) or "(AI 응답 없음)"
+        s = summarize(cfg, "live", "가짜 영상", "[자막]\n" + fake) or "(AI 응답 없음)"
         send(cfg, "⚠️ [가짜 데이터 시험] 유튜브 요약 연결 확인용입니다\n\n🎥 [시험] 가짜 영상\n" + s)
         log("시험 완료: 뉴스방을 확인하세요.")
         return
@@ -199,22 +269,25 @@ def main():
         arg = sys.argv[sys.argv.index("--video") + 1]
         m = re.search(r"(?:v=|youtu\.be/|live/|shorts/)([\w-]{11})", arg)
         vid = m.group(1) if m else arg[-11:]
-        name, kind, title = "유튜브", "live", vid
-        try:  # 제목과 채널 알아내기
-            page = requests.get(f"https://www.youtube.com/watch?v={vid}", headers=UA, timeout=20).text
-            title = html.unescape((re.findall(r'<meta name="title" content="([^"]+)"', page) or [vid])[0])
+        name, kind, title, start_at, secs = "유튜브", "live", vid, None, 0
+        try:  # 제목·채널·방송 시작 시각 알아내기
+            title, page, start_at, secs = video_info(vid)
             for n, cid, must, k in CHANNELS:
                 if cid in page:
                     name, kind = n, k
                     break
         except Exception as ex:
             log("  제목 확인 실패:", ex)
-        log("지정 영상:", title)
-        text = transcript(vid)
+        log("지정 영상:", title, f"(방송 시작 {start_at.astimezone(KST):%m/%d %H:%M})" if start_at else "")
+        text = transcript(vid, start_at)
         if not text:
             log("  자막을 받지 못했습니다.")
             return
-        s = summarize(cfg, kind, title, text)
+        pv = nasdaq_pivots(start_at, secs) if (kind == "live" and start_at) else ""
+        if "--pivots" in sys.argv:  # 비용 없이 변곡점만 확인
+            print(pv or "(변곡점 없음)")
+            return
+        s = summarize(cfg, kind, title, (pv + "\n\n" if pv else "") + "[자막]\n" + text)
         send(cfg, f"🎥 <b>[{esc(name)}] {esc(title)}</b>\nhttps://youtu.be/{vid}\n\n{s}")
         log("  보냄")
         return
@@ -225,10 +298,17 @@ def main():
             if vid in done:
                 continue
             log("  새 영상:", title)
-            text = transcript(vid)
+            start_at, secs = None, 0
+            if kind == "live":
+                try:
+                    _, _, start_at, secs = video_info(vid)
+                except Exception as ex:
+                    log("  방송 시각 확인 실패:", ex)
+            text = transcript(vid, start_at)
             if not text:
                 continue  # 다음 시간에 다시 시도
-            s = summarize(cfg, kind, title, text)
+            pv = nasdaq_pivots(start_at, secs) if start_at else ""
+            s = summarize(cfg, kind, title, (pv + "\n\n" if pv else "") + "[자막]\n" + text)
             if not s:
                 log("  요약 실패")
                 continue
