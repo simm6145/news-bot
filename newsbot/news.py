@@ -15,19 +15,21 @@ def _clean(s, n=300):
     return s[:n]
 
 
-def get_news(which, hours=20, mock=False):
-    """which: 'us' 또는 'kr'. 최근 hours시간 기사 목록을 돌려줍니다."""
+def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
+    """which: 'us', 'kr', 'all'(둘 다). 최근 hours시간 기사 목록을 돌려줍니다."""
     if mock:
         from .mockdata import NEWS
-        return NEWS[which]
+        return NEWS["us"] + NEWS["kr"] if which == "all" else NEWS[which]
     import feedparser
     import requests
 
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
     out, seen = [], set()
     for src, url, use in FEEDS:
-        if use not in (which, "both"):
+        if which != "all" and use not in (which, "both"):
             continue
+        if "when:1d" in url and hours > 24:  # 구글뉴스 검색 기간도 늘림
+            url = url.replace("when:1d", f"when:{-(-hours // 24)}d")
         try:
             r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"})
             r.raise_for_status()
@@ -46,7 +48,7 @@ def get_news(which, hours=20, mock=False):
                 summary = "" if "news.google.com" in url else _clean(e.get("summary"))
                 out.append({"src": src, "title": title, "summary": summary, "link": e.get("link", "")})
                 n += 1
-                if n >= MAX_PER_FEED:
+                if n >= per_feed:
                     break
             print(f"  [뉴스] {src}: {n}건")
         except Exception as e:

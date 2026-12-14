@@ -2,6 +2,7 @@
 
   python main.py morning   → ① 미국 마감 정리 ② 국내 체크포인트 (아침)
   python main.py close     → 국내 마감 시황 (오후)
+  python main.py weekend   → 주말 뉴스 정리 (일요일 저녁)
 
 MOCK=1 이면 가짜 데이터로 시험, FORCE=1 이면 휴장일 검사를 건너뜁니다.
 """
@@ -24,6 +25,7 @@ TITLES = {
     "us": "🇺🇸 {t} 미국 마감 정리",
     "kr_morning": "🇰🇷 {t} 국내 체크포인트",
     "kr_close": "🇰🇷 {t} 시황 (국내 마감)",
+    "weekend": "🗞️ {t} 주말 뉴스 정리",
 }
 
 
@@ -54,20 +56,22 @@ def _headlines(articles, ids, n_default=8):
     return "\n".join(lines)
 
 
-def make(kind, ind_kind, news_kind, hours):
+def make(kind, ind_kind, news_kind, hours, per_feed=None):
     now = dt.datetime.now(KST)
     print(f"\n### {kind} 만들기 ({now:%Y-%m-%d %H:%M} KST)")
-    indicators, dates = get_indicators(ind_kind, mock=MOCK)
-    articles = get_news(news_kind, hours=hours, mock=MOCK)
+    indicators, dates = get_indicators(ind_kind, mock=MOCK) if ind_kind else ([], {})
+    articles = get_news(news_kind, hours=hours, mock=MOCK, **({"per_feed": per_feed} if per_feed else {}))
     print(f"  지표 {len(indicators)}개, 기사 {len(articles)}건")
 
     body, ids = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}")
     if body is None:
         if MOCK:
             from newsbot.mockdata import NOTES as MN
-            body = "- 지표: " + ", ".join(indicators) + "\n" + MN[kind]
+            body = MN.get(kind, "- (가짜) 요약 없음")
         else:
-            body = "- 지표: " + ", ".join(indicators) + "\n- (AI 요약을 만들지 못해 숫자와 헤드라인만 보냅니다)"
+            body = "- (AI 요약을 만들지 못해 숫자와 헤드라인만 보냅니다)"
+        if indicators:
+            body = "- 지표: " + ", ".join(indicators) + "\n" + body
 
     # 모든 줄을 "- "로 시작하게 맞춤
     body = "\n".join(
@@ -103,8 +107,11 @@ def main():
             print("오늘은 국내 휴장일로 보여 보내지 않습니다.")
             return
         make("kr_close", "kr", "kr", hours=9)
+    elif mode == "weekend":
+        # 금요일 미국 마감(토 06시 KST) 이후 ~ 지금(일 21시). 여유 있게 40시간.
+        make("weekend", None, "all", hours=40, per_feed=30)
     else:
-        print("사용법: python main.py morning | close")
+        print("사용법: python main.py morning | close | weekend")
         sys.exit(1)
 
 
