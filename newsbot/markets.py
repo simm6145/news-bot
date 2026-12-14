@@ -186,4 +186,4 @@ def get_indicators(which, mock=False):
         lines, dates = _yahoo(US)
         return lines[:1] + _us2y() + lines[1:], dates
     lines, dates = _yahoo(KR)
-    return lines + _foreign_flow() + _combined_flow() + _deposit_credit(), dates
+    return lines + _foreign_flow() + _combined_flow(), dates
