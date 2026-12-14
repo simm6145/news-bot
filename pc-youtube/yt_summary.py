@@ -33,23 +33,34 @@ PROMPTS = {
     "live": """아래는 미국 증시 라이브 방송의 자동 자막이다(앞의 [시:분:초]는 방송 경과 시간).
 한국 개인 투자자가 방송을 안 보고도 흐름을 알 수 있게 정리한다. 가장 중요한 것은 "지수와 주요 종목이 크게 움직인 변곡점마다 무슨 일이 있었는지"다.
 
-형식 (모든 줄은 "- "로 시작, 명사형으로 짧게):
-- 한줄 요약: 오늘 미국장을 한 문장으로
-- 마감: 방송에서 언급된 주요 지수·금리·달러·유가 마감 숫자 (언급된 것만)
-- 변곡점: 3~8개, 시간 순서. 각 줄은 "[방송 시각] 무엇이 어떻게 움직였나 → 원인(뉴스·발언·지표·수급)" 형태
-- 주요 종목: 크게 움직인 종목과 이유 (3~8개)
-- 이슈: 방송에서 강조한 주제 2~4개
-- 다음 체크포인트: 방송에서 언급한 앞으로의 일정·변수
+형식: 소제목 줄은 "## 소제목", 그 아래 내용 줄은 "- "로 시작(명사형으로 짧게). 소제목은 아래 순서 그대로.
+## 한줄 요약
+- 오늘 미국장을 한 문장으로
+## 마감
+- 방송에서 언급된 주요 지수·금리·달러·유가 마감 숫자 (언급된 것만)
+## 변곡점
+- 3~8개, 시간 순서. 각 줄은 "[방송 시각] 무엇이 어떻게 움직였나 → 원인(뉴스·발언·지표·수급)" 형태
+## 주요 종목
+- 크게 움직인 종목과 이유 (3~8개, 한 줄에 하나)
+## 이슈
+- 방송에서 강조한 주제 2~4개
+## 다음 체크포인트
+- 방송에서 언급한 앞으로의 일정·변수
 규칙: 자막에 없는 숫자나 사실은 쓰지 않는다. 자동 자막의 오타(종목명 등)는 문맥상 확실할 때만 고친다. 매수·매도 권유 표현은 쓰지 않는다. 2,500자 이내.""",
     "talk": """아래는 시황 해설 영상의 자동 자막이다(앞의 [시:분:초]는 영상 경과 시간).
 한국 개인 투자자가 영상을 안 보고도 핵심을 알 수 있게 정리한다.
 
-형식 (모든 줄은 "- "로 시작, 명사형으로 짧게):
-- 한줄 요약
-- 핵심 주장: 3~6개 (근거 숫자·사례 포함)
-- 언급한 업종·종목: 이유와 함께
-- 시장 판단: 진행자의 시각(낙관/경계 등)과 그 이유
-- 다음 체크포인트
+형식: 소제목 줄은 "## 소제목", 그 아래 내용 줄은 "- "로 시작(명사형으로 짧게). 소제목은 아래 순서 그대로.
+## 한줄 요약
+- 영상 핵심을 한 문장으로
+## 핵심 주장
+- 3~6개 (근거 숫자·사례 포함)
+## 언급한 업종·종목
+- 이유와 함께
+## 시장 판단
+- 진행자의 시각(낙관/경계 등)과 그 이유
+## 다음 체크포인트
+- 앞으로의 일정·변수
 규칙: 자막에 없는 숫자나 사실은 쓰지 않는다. 매수·매도 권유 표현은 쓰지 않는다. 2,000자 이내.""",
 }
 
@@ -135,7 +146,27 @@ def summarize(cfg, kind, title, text):
         return None
     log(f"  AI 입력 {resp.usage.input_tokens:,} / 출력 {resp.usage.output_tokens:,} 토큰")
     body = next((b.text for b in resp.content if b.type == "text"), "").strip()
-    return "\n".join(("- " + l.lstrip("-•· ").strip()) if l.strip() else "" for l in body.splitlines()).strip()
+    return format_body(body)
+
+
+def esc(t):
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def format_body(body):
+    """'## 소제목'은 굵은 글씨 제목으로, 나머지 줄은 '- ' 항목으로 (텔레그램 HTML)."""
+    out = []
+    for l in body.splitlines():
+        l = l.strip()
+        if not l:
+            continue
+        if l.startswith("#"):
+            if out:
+                out.append("")
+            out.append(f"<b>▪️ {esc(l.lstrip('#').strip().strip('*'))}</b>")
+        else:
+            out.append("- " + esc(l.lstrip("-•·* ").strip()))
+    return "\n".join(out)
 
 
 def send(cfg, text):
@@ -149,7 +180,8 @@ def send(cfg, text):
     for c in chunks:
         if c.strip():
             r = requests.post(f"https://api.telegram.org/bot{cfg['TELEGRAM_BOT_TOKEN']}/sendMessage",
-                              data={"chat_id": cfg["TELEGRAM_CHAT_ID"], "text": c, "disable_web_page_preview": "true"},
+                              data={"chat_id": cfg["TELEGRAM_CHAT_ID"], "text": c, "parse_mode": "HTML",
+                                    "disable_web_page_preview": "true"},
                               timeout=30)
             r.raise_for_status()
 
@@ -182,7 +214,7 @@ def main():
             log("  자막을 받지 못했습니다.")
             return
         s = summarize(cfg, kind, title, text)
-        send(cfg, f"🎥 [{name}] {title}\nhttps://youtu.be/{vid}\n\n{s}")
+        send(cfg, f"🎥 <b>[{esc(name)}] {esc(title)}</b>\nhttps://youtu.be/{vid}\n\n{s}")
         log("  보냄")
         return
     done = json.loads(DONE.read_text(encoding="utf-8")) if DONE.exists() else {}
@@ -200,7 +232,7 @@ def main():
                 log("  요약 실패")
                 continue
             when_s = f" ({when.astimezone(KST):%m/%d %H:%M})" if when else ""
-            send(cfg, f"🎥 [{name}] {title}{when_s}\nhttps://youtu.be/{vid}\n\n{s}")
+            send(cfg, f"🎥 <b>[{esc(name)}] {esc(title)}</b>{esc(when_s)}\nhttps://youtu.be/{vid}\n\n{s}")
             done[vid] = dt.datetime.now(KST).isoformat(timespec="minutes")
             DONE.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
             log("  보냄")
