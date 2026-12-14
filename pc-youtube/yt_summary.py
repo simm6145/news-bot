@@ -157,7 +157,10 @@ def video_info(vid):
     return title, page, start_at, int(m.group(1)) if m else 0
 
 
-PIVOT_PCT = 0.35   # 이 % 이상 되돌려야 변곡점으로 봄 (작을수록 변곡점이 많아짐)
+# 변곡점 기준: 그날 방송 시간 동안 (최고-최저) 폭의 PIVOT_SHARE 만큼 되돌리면 변곡점.
+# 조용한 날은 작게, 크게 흔들린 날은 크게 자동 조정. 단 MIN~MAX % 사이로 제한.
+PIVOT_SHARE = 0.2
+PIVOT_MIN, PIVOT_MAX = 0.15, 1.0
 MAX_PIVOTS = 8
 
 
@@ -174,7 +177,11 @@ def nasdaq_pivots(start_at, seconds):
     except Exception as ex:
         log("  나스닥 선물 데이터 실패:", type(ex).__name__, ex)
         return ""
-    # 지그재그: 직전 극점에서 PIVOT_PCT% 이상 반대로 움직이면 그 극점을 변곡점으로 확정
+    vals = [c for _, c in closes]
+    day_range = (max(vals) / min(vals) - 1) * 100
+    pct_th = min(PIVOT_MAX, max(PIVOT_MIN, day_range * PIVOT_SHARE))
+    log(f"  나스닥 변동폭 {day_range:.2f}% → 변곡점 기준 {pct_th:.2f}%")
+    # 지그재그: 직전 극점에서 pct_th% 이상 반대로 움직이면 그 극점을 변곡점으로 확정
     piv = [closes[0]]
     hi = lo = closes[0]
     trend = 0
@@ -183,24 +190,24 @@ def nasdaq_pivots(start_at, seconds):
             hi = (t, c)
         if c < lo[1]:
             lo = (t, c)
-        if trend >= 0 and c <= hi[1] * (1 - PIVOT_PCT / 100) and hi[0] > piv[-1][0]:
+        if trend >= 0 and c <= hi[1] * (1 - pct_th / 100) and hi[0] > piv[-1][0]:
             piv.append(hi)
             trend, lo = -1, (t, c)
-        elif trend <= 0 and c >= lo[1] * (1 + PIVOT_PCT / 100) and lo[0] > piv[-1][0]:
+        elif trend <= 0 and c >= lo[1] * (1 + pct_th / 100) and lo[0] > piv[-1][0]:
             piv.append(lo)
             trend, hi = 1, (t, c)
     piv.append(closes[-1])
     legs = []  # (시각, 방향, 다음 극점까지 %)
     for a, b in zip(piv, piv[1:]):
         pct = (b[1] / a[1] - 1) * 100
-        if abs(pct) >= PIVOT_PCT:
+        if abs(pct) >= pct_th:
             legs.append((a[0], pct))
     legs = sorted(sorted(legs, key=lambda x: -abs(x[1]))[:MAX_PIVOTS], key=lambda x: x[0])
     if not legs:
         return ""
     lines = [f"- [{t:%H:%M}] {'상승 시작' if p > 0 else '하락 전환'} ({p:+.1f}%, 이후 다음 변곡점까지)" for t, p in legs]
     log(f"  나스닥 변곡점 {len(legs)}개")
-    return "[나스닥100 선물 변곡점] (5분봉, 한국 시각)\n" + "\n".join(lines)
+    return f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 기준 {pct_th:.2f}% 되돌림)\n" + "\n".join(lines)
 
 
 def summarize(cfg, kind, title, text):
