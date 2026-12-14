@@ -1,11 +1,13 @@
-import re
+import re, json
 from pykrx.website.comm import webio
 from pykrx.website.comm.auth import get_auth_session
 s = get_auth_session().session
-h = {"User-Agent": "Mozilla/5.0", "Referer": "https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd"}
-for n in range(125, 175):
-    x = s.get(f"https://data.krx.co.kr/contents/MDC/STAT/standard/MDCSTAT{n:03d}.jsp", headers=h).text
-    if "투자자" in x or "15007" in x:
-        print("HIT", n, sorted(set(re.findall(r"MDCSTAT\d{5}", x))))
-        for m in re.finditer(r"bld[^\n]{0,120}|name=\"(\w+)\"[^>]{0,80}value=\"([^\"]*)\"|data:\s*\{[^}]{0,400}\}|\.serialize[^\n]{0,80}|<option[^>]*value=\"([^\"]*)\"[^>]*>([^<]{1,25})<", x):
-            print("  ", m.group(0)[:300].replace("\n"," "))
+x = s.get("https://data.krx.co.kr/contents/MDC/STAT/standard/MDCSTAT131.jsp", headers={"User-Agent":"Mozilla/5.0"}).text
+i = x.find("MDCSTAT13101"); print("JS", x[max(0,i-2500):i+300].replace("\n"," ")[:2800])
+h = {"User-Agent": "Mozilla/5.0", "Referer": "https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd?menuId=MDC0201050302", "X-Requested-With": "XMLHttpRequest"}
+for bld, inq in [("MDCSTAT13101","1"),("MDCSTAT13102","2")]:
+    for prod in ["KRDRVFUEQU","KRDRVFUK2I"]:
+        d = {"bld": f"dbms/MDC/STAT/standard/{bld}", "locale":"ko_KR", "prodId": prod, "strtDd":"20261208", "endDd":"20261214",
+             "inqTpCd": inq, "trdVolVal":"2", "askBid":"3", "isuOpt":"ALL", "money":"3", "csvxls_isNo":"false"}
+        r = s.post("https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", data=d, headers=h)
+        print("RES", bld, prod, r.status_code, r.text[:900])
