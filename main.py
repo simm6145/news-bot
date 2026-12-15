@@ -44,8 +44,21 @@ def _save(kind, text, now):
     (d / f"{now:%m%d}_{kind}.txt").write_text(text, encoding="utf-8")
 
 
+def _similar(a, b):
+    """두 제목이 같은 소식인지 대략 판단 (글자 2개씩 묶은 조각이 많이 겹치면 같은 소식)."""
+    import re as _re
+    def grams(t):
+        t = _re.sub(r"\[[^\]]*\]|[^0-9A-Za-z가-힣]", "", t.lower())
+        return {t[i:i + 2] for i in range(len(t) - 1)}
+    ga, gb = grams(a), grams(b)
+    return bool(ga and gb) and len(ga & gb) / min(len(ga), len(gb)) >= 0.45
+
+
 def _headlines(articles, ids, n_default=8):
-    picks = [articles[i] for i in ids] if ids else articles[:n_default]
+    picks = []
+    for a in ([articles[i] for i in ids] if ids else articles[:n_default]):
+        if not any(_similar(a["title"], p["title"]) for p in picks):  # 같은 소식은 하나만
+            picks.append(a)
     if not picks:
         return ""
     lines = ["", "", "📰 헤드라인"]
@@ -81,7 +94,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     head = TITLES[kind].format(t=f"{now:%y%m%d %H:%M}")
     if MOCK:
         head = "⚠️ [가짜 데이터 시험] 숫자와 뉴스는 모두 지어낸 것입니다\n\n" + head
-    text = head + "\n" + body  # 헤드라인 목록은 본문과 겹쳐서 뺌 (재욱 요청 12/15)
+    text = head + "\n" + body + _headlines(articles, ids)
     telegram.send_text(text)
     _save(kind, body, now)
     return dates

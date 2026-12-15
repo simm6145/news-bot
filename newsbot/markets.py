@@ -214,19 +214,26 @@ def _sectors():
 
 
 def _kr_yields():
-    """국고채 3년·10년 금리와 장단기차 (KRX 장외 최종호가)."""
+    """국고채 금리와 장단기차 (KRX 장외 최종호가). 10년-3년, 10년-가장 짧은 만기(1년/CD 등)."""
     try:
         from pykrx import bond
         d = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y%m%d")
         df = bond.get_otc_treasury_yields(d)
+        print("  [국고채 표]", ", ".join(f"{i}={float(r.iloc[0])}" for i, r in df.iterrows()))
         def get(key):
-            row = df.loc[[i for i in df.index if key in str(i)][0]]
-            return float(row.iloc[0]), float(row.iloc[1])
-        y3, c3 = get("3년")
-        y10, c10 = get("10년")
-        print(f"  [국고채] 3년 {y3} / 10년 {y10}")
-        return [f"국고 3년 {y3:.3f}%({c3 * 100:+.1f}bp), 10년 {y10:.3f}%({c10 * 100:+.1f}bp),"
-                f" 10년-3년 {(y10 - y3) * 100:+.1f}bp({'역전' if y10 < y3 else '정상'})"]
+            hit = [i for i in df.index if key in str(i)]
+            if not hit:
+                return None
+            row = df.loc[hit[0]]
+            return str(hit[0]), float(row.iloc[0]), float(row.iloc[1])
+        y10, y3 = get("국고채 10년") or get("10년"), get("국고채 3년") or get("3년")
+        shorts = [get(k) for k in ("CD", "콜", "통안증권 91일", "통안", "국고채 1년", "1년")]
+        short = next((x for x in shorts if x), None)
+        sp = lambda a, b: f"{(a[1] - b[1]) * 100:+.1f}bp({'역전' if a[1] < b[1] else '정상'})"
+        line = f"국고 3년 {y3[1]:.3f}%({y3[2] * 100:+.1f}bp), 10년 {y10[1]:.3f}%({y10[2] * 100:+.1f}bp), 10년-3년 {sp(y10, y3)}"
+        if short:
+            line += f", {short[0]} {short[1]:.3f}%, 10년-{short[0]} {sp(y10, short)}"
+        return [line]
     except Exception as e:
         print(f"  [지표 건너뜀] 국고채 금리: {type(e).__name__} {e}")
         return []
