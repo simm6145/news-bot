@@ -227,7 +227,7 @@ def _kr_yields():
             row = df.loc[hit[0]]
             return str(hit[0]), float(row.iloc[0]), float(row.iloc[1])
         y10, y3 = get("국고채 10년") or get("10년"), get("국고채 3년") or get("3년")
-        shorts = [get(k) for k in ("CD", "콜", "통안증권 91일", "통안", "국고채 1년", "1년")]
+        shorts = [get(k) for k in ("국고채 1년", "CD", "통안")]
         short = next((x for x in shorts if x), None)
         sp = lambda a, b: f"{(a[1] - b[1]) * 100:+.1f}bp({'역전' if a[1] < b[1] else '정상'})"
         line = f"국고 3년 {y3[1]:.3f}%({y3[2] * 100:+.1f}bp), 10년 {y10[1]:.3f}%({y10[2] * 100:+.1f}bp), 10년-3년 {sp(y10, y3)}"
