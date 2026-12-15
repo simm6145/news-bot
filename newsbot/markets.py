@@ -8,8 +8,6 @@ US = [
     ("S&P500", "^GSPC", "pct"),
     ("나스닥", "^IXIC", "pct"),
     ("SOX", "^SOX", "pct"),
-    ("NVDA", "NVDA", "usd"),
-    ("구리", "HG=F", "usd"),
     ("WTI", "CL=F", "usd"),
     ("VIX", "^VIX", "pct"),
     ("DXY", "DX-Y.NYB", "pct"),
@@ -169,7 +167,69 @@ def _deposit_credit():
         return []
 
 
-def get_indicators(which, mock=False):
+def _intraday_kospi():
+    """코스피 장중 흐름(5분봉): 시가, 저점·고점 시각, 종가, 저점 대비 반등폭."""
+    import yfinance as yf
+    try:
+        df = yf.Ticker("^KS11").history(period="1d", interval="5m")["Close"].dropna()
+        if len(df) < 10:
+            return []
+        kst = dt.timezone(dt.timedelta(hours=9))
+        idx = [t.tz_convert(kst) for t in df.index]
+        vals = [float(v) for v in df]
+        prev = float(yf.Ticker("^KS11").history(period="10d")["Close"].dropna().iloc[-2])
+        lo = min(range(len(vals)), key=lambda i: vals[i])
+        hi = max(range(len(vals)), key=lambda i: vals[i])
+        p = lambda v: f"{(v / prev - 1) * 100:+.2f}%"
+        line = (f"코스피 장중: 시가 {vals[0]:,.0f}({p(vals[0])}) → 저점 {vals[lo]:,.0f}({p(vals[lo])}, {idx[lo]:%H:%M})"
+                f" / 고점 {vals[hi]:,.0f}({p(vals[hi])}, {idx[hi]:%H:%M}) → 종가 {vals[-1]:,.0f}({p(vals[-1])}),"
+                f" 저점 대비 {(vals[-1] / vals[lo] - 1) * 100:+.2f}%")
+        # 30분 단위 흐름 (어디서 급락·반등했는지)
+        steps = []
+        for i in range(0, len(vals), 6):
+            steps.append(f"{idx[i]:%H:%M} {p(vals[i])}")
+        return [line, "코스피 30분 흐름: " + " / ".join(steps)]
+    except Exception as e:
+        print(f"  [지표 건너뜀] 코스피 장중: {type(e).__name__} {e}")
+        return []
+
+
+def _sectors():
+    """코스피 업종지수 등락 상위·하위 5개 (KRX)."""
+    try:
+        from pykrx import stock
+        d = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y%m%d")
+        df = stock.get_index_price_change(d, d, "KOSPI")
+        if df is None or df.empty:
+            return []
+        col = "등락률"
+        df = df[~df.index.astype(str).str.contains("코스피|KOSPI|대형|중형|소형")].sort_values(col)
+        f = lambda r: ", ".join(f"{n} {v:+.2f}%" for n, v in r[col].items())
+        return [f"업종 하락 상위: {f(df.head(5))}", f"업종 상승 상위: {f(df.tail(5).iloc[::-1])}"]
+    except Exception as e:
+        print(f"  [지표 건너뜀] 업종 등락: {type(e).__name__} {e}")
+        return []
+
+
+def _kr_yields():
+    """국고채 3년·10년 금리와 장단기차 (KRX 장외 최종호가)."""
+    try:
+        from pykrx import bond
+        d = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y%m%d")
+        df = bond.get_otc_treasury_yields(d)
+        def get(key):
+            row = df.loc[[i for i in df.index if key in str(i)][0]]
+            return float(row.iloc[0]), float(row.iloc[1])
+        y3, c3 = get("3년")
+        y10, c10 = get("10년")
+        return [f"국고 3년 {y3:.3f}%({c3 * 100:+.1f}bp), 10년 {y10:.3f}%({c10 * 100:+.1f}bp),"
+                f" 10년-3년 {(y10 - y3) * 100:+.1f}bp({'역전' if y10 < y3 else '정상'})"]
+    except Exception as e:
+        print(f"  [지표 건너뜀] 국고채 금리: {type(e).__name__} {e}")
+        return []
+
+
+def get_indicators(which, mock=False, detail=False):
     """which: 'us' 또는 'kr'. (지표 글 목록, 마지막 거래일 사전)을 돌려줍니다."""
     if mock:
         from .mockdata import INDICATORS
@@ -178,4 +238,5 @@ def get_indicators(which, mock=False):
         lines, dates = _yahoo(US)
         return lines[:1] + _us2y() + lines[1:], dates
     lines, dates = _yahoo(KR)
-    return lines + _flows(), dates
+    extra = (_intraday_kospi() + _sectors() + _kr_yields()) if detail else []
+    return lines + _flows() + extra, dates

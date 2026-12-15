@@ -59,7 +59,7 @@ def _headlines(articles, ids, n_default=8):
 def make(kind, ind_kind, news_kind, hours, per_feed=None):
     now = dt.datetime.now(KST)
     print(f"\n### {kind} 만들기 ({now:%Y-%m-%d %H:%M} KST)")
-    indicators, dates = get_indicators(ind_kind, mock=MOCK) if ind_kind else ([], {})
+    indicators, dates = get_indicators(ind_kind, mock=MOCK, detail=(kind == "kr_close")) if ind_kind else ([], {})
     articles = get_news(news_kind, hours=hours, mock=MOCK, **({"per_feed": per_feed} if per_feed else {}))
     print(f"  지표 {len(indicators)}개, 기사 {len(articles)}건")
 
@@ -119,7 +119,7 @@ def main():
         if not (MOCK or FORCE) and not korea_open_today():
             print("오늘은 국내 휴장일로 보여 보내지 않습니다.")
             return
-        make("kr_close", "kr", "kr", hours=9)
+        make("kr_close", "kr", "kr", hours=9, per_feed=35)
     elif mode == "weekend":
         # 금요일 미국 마감(토 06시 KST) 이후 ~ 지금(일 21시). 여유 있게 40시간.
         make("weekend", None, "all", hours=40, per_feed=30)
