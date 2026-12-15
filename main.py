@@ -97,8 +97,21 @@ def korea_open_today():
         return True
 
 
+def already_sent(kind):
+    """GitHub 예약이 늦어지는 것에 대비해 여러 번 예약해 둠 → 오늘 이미 보냈으면 건너뜀."""
+    if MOCK or FORCE or os.environ.get("DRY") == "1":
+        return False
+    now = dt.datetime.now(KST)
+    if (NOTES / now.strftime("%Y") / f"{now:%m%d}_{kind}.txt").exists():
+        print(f"오늘 {kind} 글은 이미 보냈습니다. 건너뜁니다.")
+        return True
+    return False
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "morning"
+    if already_sent({"morning": "kr_morning", "close": "kr_close"}.get(mode, mode)):
+        return
     if mode == "morning":
         make("us", "us", "us", hours=16)
         make("kr_morning", "kr", "kr", hours=16)
