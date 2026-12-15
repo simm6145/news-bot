@@ -177,7 +177,9 @@ def _intraday_kospi():
         kst = dt.timezone(dt.timedelta(hours=9))
         idx = [t.tz_convert(kst) for t in df.index]
         vals = [float(v) for v in df]
-        prev = float(yf.Ticker("^KS11").history(period="10d")["Close"].dropna().iloc[-2])
+        daily = yf.Ticker("^KS11").history(period="10d")["Close"].dropna()
+        prev = float(daily.iloc[-2])
+        vals[-1] = float(daily.iloc[-1])  # 5분봉 마지막 값은 동시호가 전이라 공식 종가로 바꿈
         lo = min(range(len(vals)), key=lambda i: vals[i])
         hi = max(range(len(vals)), key=lambda i: vals[i])
         p = lambda v: f"{(v / prev - 1) * 100:+.2f}%"
@@ -222,6 +224,7 @@ def _kr_yields():
             return float(row.iloc[0]), float(row.iloc[1])
         y3, c3 = get("3년")
         y10, c10 = get("10년")
+        print(f"  [국고채] 3년 {y3} / 10년 {y10}")
         return [f"국고 3년 {y3:.3f}%({c3 * 100:+.1f}bp), 10년 {y10:.3f}%({c10 * 100:+.1f}bp),"
                 f" 10년-3년 {(y10 - y3) * 100:+.1f}bp({'역전' if y10 < y3 else '정상'})"]
     except Exception as e:

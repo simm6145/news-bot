@@ -81,7 +81,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     head = TITLES[kind].format(t=f"{now:%y%m%d %H:%M}")
     if MOCK:
         head = "⚠️ [가짜 데이터 시험] 숫자와 뉴스는 모두 지어낸 것입니다\n\n" + head
-    text = head + "\n" + body + _headlines(articles, ids)
+    text = head + "\n" + body  # 헤드라인 목록은 본문과 겹쳐서 뺌 (재욱 요청 12/15)
     telegram.send_text(text)
     _save(kind, body, now)
     return dates
