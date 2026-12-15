@@ -50,7 +50,7 @@ def _similar(a, b):
     def grams(t):
         t = _re.sub(r"\[[^\]]*\]|[^0-9A-Za-z가-힣]", "", t.lower())
         return {t[i:i + 2] for i in range(len(t) - 1)}
-    wrap = ("마감", "시황", "증시-마감", "오후 시황", "오전 시황")
+    wrap = ("마감시황", "증시-마감", "오후 시황", "오전 시황", "장마감", "코스피 마감")
     if any(w in a for w in wrap) and any(w in b for w in wrap):  # 시황 종합 기사는 하나만
         return True
     ga, gb = grams(a), grams(b)
