@@ -17,6 +17,10 @@ on:
         description: "텔레그램으로 보내지 않고 실행 기록에만 남기기"
         type: boolean
         default: false
+      auto:
+        description: "외부 알람(cron-job.org)이 부른 정기 실행 (사람이 누를 땐 끄기)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -42,7 +46,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
           MOCK: ${{ inputs.mock && '1' || '0' }}
           DRY: ${{ inputs.dry && '1' || '0' }}
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.auto != true && '1' || '0' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}
