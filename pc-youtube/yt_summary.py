@@ -25,7 +25,7 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
 
 # (보여줄 이름, 채널 ID, 제목에 꼭 들어가야 하는 글자 또는 None, 요약 방식)
 CHANNELS = [
-    ("오선 미국 증시 라이브", "UC_JJ_NhRqPKcIOj5Ko3W_3w", None, "live"),
+    ("오선 미국 증시 라이브", "UC_JJ_NhRqPKcIOj5Ko3W_3w", "라이브", "live"),   # 라이브만 (아침 '오늘의 요약' 짧은 영상은 제외, 재욱 12/16)
     ("매경 홍장원", "UCPTy0BNqiv-0SdAvFgrXvXg", "홍장원", "talk"),
 ]
 LOOKBACK_HOURS = 30          # 최근 몇 시간 안에 올라온 영상만
@@ -370,7 +370,7 @@ def main():
     for name, cid, must, kind in CHANNELS:
         log(f"{name} 확인")
         for vid, title, when in recent_videos(cid, must):
-            if vid in done:
+            if vid in done or "오늘의 요약" in title:
                 continue
             log("  새 영상:", title)
             start_at, secs = None, 0
