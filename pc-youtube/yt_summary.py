@@ -380,13 +380,12 @@ def main():
                     _, _, start_at, secs = video_info(vid)
                 except Exception as ex:
                     log("  방송 시각 확인 실패:", ex)
-            if kind == "live" and (start_at is None or secs < 1800):
-                kind = "talk"  # 아침 '오늘의 요약' 같은 짧은 영상: 변곡점 없이 일반 요약
+            vkind = "talk" if (kind == "live" and (start_at is None or secs < 1800)) else kind  # 짧은 영상은 변곡점 없이
             text = transcript(vid, start_at)
             if not text:
                 continue  # 다음 시간에 다시 시도
-            pv = nasdaq_pivots(start_at, secs) if start_at else ""
-            s = summarize(cfg, kind, title, (pv + "\n\n" if pv else "") + "[자막]\n" + text)
+            pv = nasdaq_pivots(start_at, secs) if (vkind == "live" and start_at) else ""
+            s = summarize(cfg, vkind, title, (pv + "\n\n" if pv else "") + "[자막]\n" + text)
             if not s:
                 log("  요약 실패")
                 continue
