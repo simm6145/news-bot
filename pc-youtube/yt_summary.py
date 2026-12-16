@@ -272,13 +272,14 @@ def nasdaq_pivots(start_at, seconds):
 def summarize(cfg, kind, title, text):
     import anthropic
     client = anthropic.Anthropic(api_key=cfg["ANTHROPIC_API_KEY"])
-    resp = client.messages.create(
+    with client.messages.stream(  # 한도가 커서 나눠 받는 방식(stream) 필요
         model=cfg.get("CLAUDE_MODEL") or MODEL,
         max_tokens=32000,  # AI가 속으로 생각하는 분량도 여기 포함됨 (긴 라이브는 넉넉히)
         system=PROMPTS[kind],
         messages=[{"role": "user", "content": f"영상 제목: {title}\n\n{text}"}],
         output_config={"effort": "medium"},
-    )
+    ) as stream:
+        resp = stream.get_final_message()
     if resp.stop_reason == "refusal":
         return None
     log(f"  AI 입력 {resp.usage.input_tokens:,} / 출력 {resp.usage.output_tokens:,} 토큰 (끝난 이유: {resp.stop_reason})")
@@ -379,6 +380,8 @@ def main():
                     _, _, start_at, secs = video_info(vid)
                 except Exception as ex:
                     log("  방송 시각 확인 실패:", ex)
+            if kind == "live" and (start_at is None or secs < 1800):
+                kind = "talk"  # 아침 '오늘의 요약' 같은 짧은 영상: 변곡점 없이 일반 요약
             text = transcript(vid, start_at)
             if not text:
                 continue  # 다음 시간에 다시 시도
