@@ -34,6 +34,13 @@ def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
             url = url.replace("when:1d", f"when:{-(-hours // 24)}d")
         try:
             r = requests.get(url, timeout=20, headers=UA)
+            if r.status_code == 429:  # 구글뉴스가 너무 잦다고 막으면 잠시 쉬고 한 번 더
+                import time
+                time.sleep(8)
+                r = requests.get(url, timeout=20, headers=UA)
+            if "news.google.com" in url:
+                import time
+                time.sleep(1.5)  # 구글뉴스 연속 요청 간격
             if r.status_code == 403 and "hankyung.com/feed/" in url:
                 # 한경이 해외 서버(GitHub)를 막을 때: 구글뉴스에서 한경 기사 제목만 받음
                 sec = url.rstrip("/").rsplit("/", 1)[-1]
