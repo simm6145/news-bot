@@ -274,14 +274,16 @@ def summarize(cfg, kind, title, text):
     client = anthropic.Anthropic(api_key=cfg["ANTHROPIC_API_KEY"])
     resp = client.messages.create(
         model=cfg.get("CLAUDE_MODEL") or MODEL,
-        max_tokens=8000,
+        max_tokens=16000,
         system=PROMPTS[kind],
         messages=[{"role": "user", "content": f"영상 제목: {title}\n\n{text}"}],
         output_config={"effort": "medium"},
     )
     if resp.stop_reason == "refusal":
         return None
-    log(f"  AI 입력 {resp.usage.input_tokens:,} / 출력 {resp.usage.output_tokens:,} 토큰")
+    log(f"  AI 입력 {resp.usage.input_tokens:,} / 출력 {resp.usage.output_tokens:,} 토큰 (끝난 이유: {resp.stop_reason})")
+    if resp.stop_reason == "max_tokens":
+        log("  주의: 글자 수 한도에 걸려 요약이 끊겼을 수 있음")
     body = next((b.text for b in resp.content if b.type == "text"), "").strip()
     return format_body(body)
 
@@ -318,10 +320,15 @@ def send(cfg, text):
     chunks.append(cur)
     for c in chunks:
         if c.strip():
-            r = requests.post(f"https://api.telegram.org/bot{cfg['TELEGRAM_BOT_TOKEN']}/sendMessage",
-                              data={"chat_id": cfg["TELEGRAM_CHAT_ID"], "text": c, "parse_mode": "HTML",
-                                    "disable_web_page_preview": "true"},
-                              timeout=30)
+            url = f"https://api.telegram.org/bot{cfg['TELEGRAM_BOT_TOKEN']}/sendMessage"
+            data = {"chat_id": cfg["TELEGRAM_CHAT_ID"], "text": c, "parse_mode": "HTML",
+                    "disable_web_page_preview": "true"}
+            r = requests.post(url, data=data, timeout=30)
+            if not r.ok:  # 서식 오류 등으로 실패하면 서식 없이 다시 보냄
+                log(f"  텔레그램 전송 실패 {r.status_code}: {r.text[:200]} → 서식 없이 다시 보냄")
+                plain = html.unescape(re.sub(r"</?b>", "", c))
+                r = requests.post(url, data={"chat_id": cfg["TELEGRAM_CHAT_ID"], "text": plain,
+                                             "disable_web_page_preview": "true"}, timeout=30)
             r.raise_for_status()
 
 
