@@ -56,7 +56,7 @@ def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
                     continue
                 seen.add(title)
                 summary = "" if "news.google.com" in url else _clean(e.get("summary"))
-                out.append({"src": src, "title": title, "summary": summary, "link": e.get("link", "")})
+                out.append({"src": src, "title": title, "summary": summary, "link": e.get("link", ""), "when": when})
                 n += 1
                 if n >= per_feed:
                     break

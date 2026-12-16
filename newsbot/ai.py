@@ -12,6 +12,7 @@ FORMATS = {
     "us": """제목 줄은 쓰지 마라(프로그램이 붙인다). 아래 순서로 쓴다.
 - 지표: (주어진 미국 지표를 / 와 , 로 이어 한 줄로)
 - 주요 변화: ...
+- 변곡점: [나스닥100 선물 변곡점] 목록이 있으면 목록 시각마다 한 줄씩 "[HH:MM] 나스닥 상승 가속(+x.x%): 원인" 형태(방향·%는 목록 그대로, %는 이후 구간 변화). 원인은 그 시각 전후 약 30분 안에 나온 [기사](기사 앞 시각 참고)에서 찾는다. 못 찾으면 "원인: 기사 미확인". 목록에 '같은 구간' 줄이 있는 변곡점만 그 아래 "↳ 숫자 → 짧은 해석" 줄을 붙인다(예: "↳ 달러 -0.2% · 10년 -3bp → 위험회피"). 숫자는 바꾸지 않는다. 목록이 없으면 이 항목은 쓰지 않는다
 - 이벤트(KST): 앞으로 1~2주 미국 일정
 - (주제별 불릿 4~8개: 연준, 신용, 반도체, 실적, 정책 등 미국 시장 중심)
 - 금리: ...
@@ -60,7 +61,7 @@ def _read(p):
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
-def write_note(kind, indicators, articles, prev_note, today_kst):
+def write_note(kind, indicators, articles, prev_note, today_kst, extra=""):
     """kind: us / kr_morning / kr_close. (본문, 고른 기사 번호 목록)을 돌려줍니다.
     API 키가 없거나 실패하면 (None, [])."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -68,8 +69,11 @@ def write_note(kind, indicators, articles, prev_note, today_kst):
         return None, []
     import anthropic
 
+    import datetime as _dt
+    _k = _dt.timezone(_dt.timedelta(hours=9))
     arts = "\n".join(
-        f"[{i}] ({a['src']}) {a['title']}" + (f" | {a['summary']}" if a["summary"] else "")
+        f"[{i}] ({a['src']}" + (f", {a['when'].astimezone(_k):%m/%d %H:%M}" if a.get("when") else "") + f") {a['title']}"
+        + (f" | {a['summary']}" if a["summary"] else "")
         for i, a in enumerate(articles)
     ) or "(기사 없음)"
     user = f"""오늘(한국시간): {today_kst}
@@ -79,6 +83,8 @@ def write_note(kind, indicators, articles, prev_note, today_kst):
 
 [지표]
 {chr(10).join(indicators) or '(지표 없음)'}
+
+{extra}
 
 [지난 글]
 {prev_note or '(없음)'}

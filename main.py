@@ -79,7 +79,11 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     articles = get_news(news_kind, hours=hours, mock=MOCK, **({"per_feed": per_feed} if per_feed else {}))
     print(f"  지표 {len(indicators)}개, 기사 {len(articles)}건")
 
-    body, ids = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}")
+    extra = ""
+    if kind == "us" and not MOCK:
+        from newsbot.pivots import overnight_pivots
+        extra = overnight_pivots(now)
+    body, ids = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}", extra)
     if body is None:
         if MOCK:
             from newsbot.mockdata import NOTES as MN
@@ -91,6 +95,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
 
     # 모든 줄을 "- "로 시작하게 맞춤
     body = "\n".join(
+        ("   " + ln.strip()) if ln.strip().startswith("↳") else
         ("- " + ln.lstrip("-•· ").strip()) if ln.strip() else ""
         for ln in body.splitlines()
     ).strip()
