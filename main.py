@@ -57,7 +57,7 @@ def _similar(a, b):
     return bool(ga and gb) and len(ga & gb) / min(len(ga), len(gb)) >= 0.45
 
 
-def _headlines(articles, ids, n_default=8):
+def _headlines(articles, ids, n_default=8, ko=None):
     picks = []
     for a in ([articles[i] for i in ids] if ids else articles[:n_default]):
         if not any(_similar(a["title"], p["title"]) for p in picks):  # 같은 소식은 하나만
@@ -65,10 +65,9 @@ def _headlines(articles, ids, n_default=8):
     if not picks:
         return ""
     lines = ["", "", "📰 헤드라인"]
-    for k, a in enumerate(picks, 1):
-        lines.append(f"{k}. [{a['src']}] {a['title']}")
-        if a["link"] and "news.google.com" not in a["link"]:
-            lines.append(f"   {a['link']}")
+    ko = ko or {}
+    for k, a in enumerate(picks, 1):  # 링크는 넣지 않음 (재욱 12/16)
+        lines.append(f"{k}. [{a['src']}] {ko.get(a['title'], a['title'])}")
     return "\n".join(lines)
 
 
@@ -83,7 +82,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     if kind == "us" and not MOCK:
         from newsbot.pivots import overnight_pivots
         extra = overnight_pivots(now)
-    body, ids = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}", extra)
+    body, ids, ko = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}", extra)
     if body is None:
         if MOCK:
             from newsbot.mockdata import NOTES as MN
@@ -102,7 +101,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     head = TITLES[kind].format(t=f"{now:%y%m%d %H:%M}")
     if MOCK:
         head = "⚠️ [가짜 데이터 시험] 숫자와 뉴스는 모두 지어낸 것입니다\n\n" + head
-    text = head + "\n" + body + _headlines(articles, ids)
+    text = head + "\n" + body + _headlines(articles, ids, ko=ko)
     telegram.send_text(text)
     _save(kind, body, now)
     return dates

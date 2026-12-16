@@ -6,11 +6,10 @@ FEEDS = [
     # 국내 신문 (기사 제목 + 요약 제공)
     ("한경", "https://www.hankyung.com/feed/finance", "kr"),
     ("한경", "https://www.hankyung.com/feed/economy", "kr"),
-    ("한경", "https://www.hankyung.com/feed/international", "us"),
     ("매경", "https://www.mk.co.kr/rss/50200011/", "kr"),   # 증권
     ("매경", "https://www.mk.co.kr/rss/30100041/", "kr"),   # 경제
-    ("매경", "https://www.mk.co.kr/rss/30300018/", "us"),   # 국제
-    ("연합인포맥스", "https://news.einfomax.co.kr/rss/allArticle.xml", "both"),
+    ("연합인포맥스", "https://news.einfomax.co.kr/rss/allArticle.xml", "kr"),
+    # 미국 마감 정리('us')는 미국 언론사만 씀 (재욱 12/16)
     # 이데일리는 RSS가 해외 서버 접속을 끊어서 구글뉴스로 제목만
     ("이데일리", "https://news.google.com/rss/search?q=site:edaily.co.kr+(증시+OR+코스피+OR+특징주+OR+수급)+when:1d&hl=ko&gl=KR&ceid=KR:ko", "kr"),
     ("이데일리", "https://news.google.com/rss/search?q=site:edaily.co.kr+(경제+OR+금리+OR+환율+OR+정책)+when:1d&hl=ko&gl=KR&ceid=KR:ko", "kr"),

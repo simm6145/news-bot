@@ -50,8 +50,9 @@ SCHEMA = {
     "properties": {
         "body": {"type": "string"},
         "headline_ids": {"type": "array", "items": {"type": "integer"}},
+        "headlines_ko": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["body", "headline_ids"],
+    "required": ["body", "headline_ids", "headlines_ko"],
     "additionalProperties": False,
 }
 
@@ -66,7 +67,7 @@ def write_note(kind, indicators, articles, prev_note, today_kst, extra=""):
     API 키가 없거나 실패하면 (None, [])."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         print("[AI 키 없음: 요약 없이 숫자와 헤드라인만 보냅니다]")
-        return None, []
+        return None, [], {}
     import anthropic
 
     import datetime as _dt
@@ -105,27 +106,33 @@ def write_note(kind, indicators, articles, prev_note, today_kst, extra=""):
         )
     except anthropic.AuthenticationError:
         print("[AI 오류] API 키가 틀렸습니다. GitHub 비밀값 ANTHROPIC_API_KEY를 확인하세요.")
-        return None, []
+        return None, [], {}
     except anthropic.PermissionDeniedError as e:
         print(f"[AI 오류] 권한/결제 문제일 수 있습니다(크레딧 충전 확인): {e}")
-        return None, []
+        return None, [], {}
     except anthropic.APIStatusError as e:
         print(f"[AI 오류] {e.status_code}: {e}")
-        return None, []
+        return None, [], {}
     except anthropic.APIConnectionError as e:
         print(f"[AI 오류] 연결 실패: {e}")
-        return None, []
+        return None, [], {}
 
     if resp.stop_reason == "refusal":
         print("[AI 거절] 이번 회차는 요약 없이 보냅니다.")
-        return None, []
+        return None, [], {}
     text = next((b.text for b in resp.content if b.type == "text"), "")
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
         print(f"[AI 응답 해석 실패] stop_reason={resp.stop_reason}")
-        return None, []
+        return None, [], {}
     u = resp.usage
     print(f"  [AI] 입력 {u.input_tokens:,} / 출력 {u.output_tokens:,} 토큰")
-    ids = [i for i in data.get("headline_ids", []) if isinstance(i, int) and 0 <= i < len(articles)]
-    return data["body"].strip(), ids[:5]
+    raw = data.get("headline_ids", [])
+    kos = data.get("headlines_ko", [])
+    ko = {}
+    for n, i in enumerate(raw):
+        if isinstance(i, int) and 0 <= i < len(articles) and n < len(kos) and kos[n].strip():
+            ko[articles[i]["title"]] = kos[n].strip()
+    ids = [i for i in raw if isinstance(i, int) and 0 <= i < len(articles)]
+    return data["body"].strip(), ids[:5], ko
