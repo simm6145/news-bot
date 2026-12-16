@@ -274,7 +274,7 @@ def summarize(cfg, kind, title, text):
     client = anthropic.Anthropic(api_key=cfg["ANTHROPIC_API_KEY"])
     resp = client.messages.create(
         model=cfg.get("CLAUDE_MODEL") or MODEL,
-        max_tokens=16000,
+        max_tokens=32000,  # AI가 속으로 생각하는 분량도 여기 포함됨 (긴 라이브는 넉넉히)
         system=PROMPTS[kind],
         messages=[{"role": "user", "content": f"영상 제목: {title}\n\n{text}"}],
         output_config={"effort": "medium"},
