@@ -104,5 +104,5 @@ def overnight_pivots(now=None):
         if ct:
             lines.append(f"    같은 구간: {ct}")
     print(f"  [변곡점] 변동폭 {rng:.2f}% → 기준 {th:.2f}%, {len(idx) - 1}개")
-    return (f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 기준 {th:.2f}%, '같은 구간'은 다음 변곡점까지 눈에 띄게 같이 움직인 자산만)\n"
+    return (f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 밤사이 변동폭 {rng:.2f}% × 0.2 = 기준 {th:.2f}%, '같은 구간'은 다음 변곡점까지 눈에 띄게 같이 움직인 자산만)\n"
             + "\n".join(lines))
