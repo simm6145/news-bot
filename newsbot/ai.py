@@ -116,7 +116,7 @@ def write_note(kind, indicators, articles, prev_note, today_kst, extra=""):
             max_tokens=16000,
             system=system,
             messages=[{"role": "user", "content": user}],
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+            output_config={"effort": "low" if kind.endswith("topics") else "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
         )
     except anthropic.AuthenticationError:
         print("[AI 오류] API 키가 틀렸습니다. GitHub 비밀값 ANTHROPIC_API_KEY를 확인하세요.")

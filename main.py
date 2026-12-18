@@ -190,7 +190,7 @@ def main():
     elif mode == "topics":
         # 평일 07:30. 월요일은 주말 포함(금 07:30 이후 72시간, 재욱 12/18), 나머지는 24시간
         monday = dt.datetime.now(KST).weekday() == 0
-        make("topics", None, "topics", hours=72 if monday else 24, per_feed=40 if monday else 30)
+        make("topics", None, "topics", hours=72 if monday else 24, per_feed=25 if monday else 15)
     else:
         print("사용법: python main.py morning | close | weekend | topics")
         sys.exit(1)
