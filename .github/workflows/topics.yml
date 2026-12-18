@@ -1,0 +1,64 @@
+name: 분야별 뉴스 (평일 07:30)
+
+on:
+  schedule:
+    # 예비용 한 번만 (정시는 Cloudflare 알람이 07:30에 부름). 월~금 한국시간 07:52 = UTC 일~목 22:52
+    # 오늘 이미 보냈으면 바로 끝남.
+    - cron: "52 22 * * 0-4"
+  workflow_dispatch:
+    inputs:
+      mock:
+        description: "가짜 데이터로 시험만 해보기"
+        type: boolean
+        default: false
+      dry:
+        description: "텔레그램으로 보내지 않고 실행 기록에만 남기기"
+        type: boolean
+        default: false
+      auto:
+        description: "외부 알람(cron-job.org)이 부른 정기 실행 (사람이 누를 땐 끄기)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: notes
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 프로그램 준비
+        run: pip install -r requirements.txt
+      - name: 분야별 뉴스 만들어 보내기
+        env:
+          PYTHONUNBUFFERED: "1"
+          MOCK: ${{ inputs.mock && '1' || '0' }}
+          DRY: ${{ inputs.dry && '1' || '0' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.auto != true && '1' || '0' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python main.py topics
+      - name: 보낸 글 저장 (다음 글의 '주요 변화' 비교용)
+        if: always() && inputs.mock != true && inputs.dry != true
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add notes || exit 0
+          git diff --cached --quiet && exit 0
+          git commit -q -m "시황 저장 $(date +%F)"
+          git pull -q --rebase origin main
+          git push -q

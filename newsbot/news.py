@@ -4,7 +4,7 @@ import datetime as dt
 import html
 import re
 
-from .sources import FEEDS, MAX_PER_FEED
+from .sources import FEEDS, MAX_PER_FEED, TOPIC_FEEDS
 
 _TAG = re.compile(r"<[^>]+>")
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
@@ -18,16 +18,16 @@ def _clean(s, n=300):
 
 
 def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
-    """which: 'us', 'kr', 'all'(둘 다). 최근 hours시간 기사 목록을 돌려줍니다."""
+    """which: 'us', 'kr', 'all'(둘 다), 'topics'(분야별). 최근 hours시간 기사 목록을 돌려줍니다."""
     if mock:
         from .mockdata import NEWS
-        return NEWS["us"] + NEWS["kr"] if which == "all" else NEWS[which]
+        return NEWS["us"] + NEWS["kr"] if which == "all" else NEWS.get(which, NEWS["kr"])
     import feedparser
     import requests
 
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
     out, seen = [], set()
-    for src, url, use in FEEDS:
+    for src, url, use in (TOPIC_FEEDS if which == "topics" else FEEDS):
         if which != "all" and use not in (which, "both"):
             continue
         if "when:1d" in url and hours > 24:  # 구글뉴스 검색 기간도 늘림
@@ -59,11 +59,16 @@ def get_news(which, hours=20, mock=False, per_feed=MAX_PER_FEED):
                     continue
                 title = _clean(e.get("title"), 200)
                 title = re.sub(r"\s+-\s+(Reuters|Bloomberg(\.com)?|WSJ|The Wall Street Journal|Financial Times|FT|한국경제|한경닷컴|이데일리)$", "", title)
+                s_ = src
+                if use == "topics" and "news.google.com" in url:  # "제목 - 언론사" → 언론사를 출처로
+                    m = re.search(r"\s+-\s+([^-]{1,25})$", title)
+                    if m:
+                        s_, title = m.group(1).strip(), title[:m.start()].strip()
                 if not title or title in seen:
                     continue
                 seen.add(title)
                 summary = "" if "news.google.com" in url else _clean(e.get("summary"))
-                out.append({"src": src, "title": title, "summary": summary, "link": e.get("link", ""), "when": when})
+                out.append({"src": s_, "title": title, "summary": summary, "link": e.get("link", ""), "when": when})
                 n += 1
                 if n >= per_feed:
                     break

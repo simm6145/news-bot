@@ -2,7 +2,8 @@
 
   python main.py morning   → ① 미국 마감 정리 ② 국내 체크포인트 (아침)
   python main.py close     → 국내 마감 시황 (오후)
-  python main.py weekend   → 주말 뉴스 정리 (일요일 저녁)
+  python main.py weekend   → 주말 뉴스 정리 + 주말 분야별 뉴스 (일요일 저녁)
+  python main.py topics    → 분야별 뉴스 (평일 07:30)
 
 MOCK=1 이면 가짜 데이터로 시험, FORCE=1 이면 휴장일 검사를 건너뜁니다.
 """
@@ -27,7 +28,20 @@ TITLES = {
     "kr_morning": "🇰🇷 {t} 국내 체크포인트",
     "kr_close": "🇰🇷 {t} 시황 (국내 마감)",
     "weekend": "🗞️ {t} 주말 뉴스 정리",
+    "topics": "🗂️ {t} 분야별 뉴스",
+    "weekend_topics": "🗂️ {t} 주말 분야별 뉴스",
 }
+TOPIC_KINDS = ("topics", "weekend_topics")
+
+
+def _count_outlets(articles):
+    """같은 소식을 다룬 언론사 수를 세어 제목 앞에 (N곳)을 붙임."""
+    out = []
+    for a in articles:
+        srcs = {b["src"] for b in articles if b is a or _similar(a["title"], b["title"])}
+        out.append({**a, "title": f"({len(srcs)}곳) {a['title']}"})
+    out.sort(key=lambda a: -int(a["title"][1:a["title"].index("곳")]))
+    return out
 
 
 def _prev(kind):
@@ -105,6 +119,8 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     indicators, dates = get_indicators(ind_kind, mock=MOCK, detail=(kind == "kr_close")) if ind_kind else ([], {})
     articles = get_news(news_kind, hours=hours, mock=MOCK, **({"per_feed": per_feed} if per_feed else {}))
     print(f"  지표 {len(indicators)}개, 기사 {len(articles)}건")
+    if kind in TOPIC_KINDS:
+        articles = _count_outlets(articles)
 
     extra = ""
     if kind == "us" and not MOCK:
@@ -129,7 +145,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     head = TITLES[kind].format(t=f"{now:%y%m%d %H:%M}")
     if MOCK:
         head = "⚠️ [가짜 데이터 시험] 숫자와 뉴스는 모두 지어낸 것입니다\n\n" + head
-    text = _esc(head) + "\n" + _to_html(body) + _esc(_headlines(articles, ids, ko=ko))
+    text = _esc(head) + "\n" + _to_html(body) + ("" if kind in TOPIC_KINDS else _esc(_headlines(articles, ids, ko=ko)))
     telegram.send_text(text, html=True)
     _save(kind, body, now)
     return dates
@@ -171,8 +187,13 @@ def main():
     elif mode == "weekend":
         # 금요일 미국 마감(토 06시 KST) 이후 ~ 지금(일 21시). 여유 있게 40시간.
         make("weekend", None, "all", hours=40, per_feed=30)
+        # 주말 분야별 뉴스: 금요일 07:30 분야별 이후 ~ 지금 (약 62시간)
+        make("weekend_topics", None, "topics", hours=62, per_feed=30)
+    elif mode == "topics":
+        # 평일 07:30. 월요일은 일요일 밤 주말 정리 이후만(12시간), 나머지는 24시간
+        make("topics", None, "topics", hours=12 if dt.datetime.now(KST).weekday() == 0 else 24, per_feed=30)
     else:
-        print("사용법: python main.py morning | close | weekend")
+        print("사용법: python main.py morning | close | weekend | topics")
         sys.exit(1)
 
 
