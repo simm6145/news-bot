@@ -2,7 +2,7 @@
 
   python main.py morning   → ① 미국 마감 정리 ② 국내 체크포인트 (아침)
   python main.py close     → 국내 마감 시황 (오후)
-  python main.py weekend   → 주말 뉴스 정리 + 주말 분야별 뉴스 (일요일 저녁)
+  python main.py weekend   → 주말 뉴스 정리 (일요일 저녁)
   python main.py topics    → 분야별 뉴스 (평일 07:30)
 
 MOCK=1 이면 가짜 데이터로 시험, FORCE=1 이면 휴장일 검사를 건너뜁니다.
@@ -187,11 +187,10 @@ def main():
     elif mode == "weekend":
         # 금요일 미국 마감(토 06시 KST) 이후 ~ 지금(일 21시). 여유 있게 40시간.
         make("weekend", None, "all", hours=40, per_feed=30)
-        # 주말 분야별 뉴스: 금요일 07:30 분야별 이후 ~ 지금 (약 62시간)
-        make("weekend_topics", None, "topics", hours=62, per_feed=30)
     elif mode == "topics":
-        # 평일 07:30. 월요일은 일요일 밤 주말 정리 이후만(12시간), 나머지는 24시간
-        make("topics", None, "topics", hours=12 if dt.datetime.now(KST).weekday() == 0 else 24, per_feed=30)
+        # 평일 07:30. 월요일은 주말 포함(금 07:30 이후 72시간, 재욱 12/18), 나머지는 24시간
+        monday = dt.datetime.now(KST).weekday() == 0
+        make("topics", None, "topics", hours=72 if monday else 24, per_feed=40 if monday else 30)
     else:
         print("사용법: python main.py morning | close | weekend | topics")
         sys.exit(1)
