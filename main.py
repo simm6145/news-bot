@@ -8,6 +8,7 @@ MOCK=1 이면 가짜 데이터로 시험, FORCE=1 이면 휴장일 검사를 건
 """
 import datetime as dt
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -57,6 +58,33 @@ def _similar(a, b):
     return bool(ga and gb) and len(ga & gb) / min(len(ga), len(gb)) >= 0.45
 
 
+def _esc(t):
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+_SUB = re.compile(r"^(?![\[(])([^:\[\]]{1,15}?):\s*(.*)$")
+
+
+def _to_html(body):
+    """'- 소제목: 내용' 줄을 굵은 소제목 + '- 내용' 으로 (유튜브 요약과 같은 모양)."""
+    out = []
+    for ln in body.splitlines():
+        s = ln.strip()
+        if s.startswith("- "):
+            m = _SUB.match(s[2:])
+            if m and not re.search(r"\d$", m.group(1)):
+                if out:
+                    out.append("")
+                out.append(f"<b>▪️ {_esc(m.group(1).strip())}</b>")
+                rest = m.group(2).strip()
+                parts = ([x.strip() for x in rest.split(", ")] if m.group(1).strip() == "지표"
+                         else re.split(r"(?<=[^\d\s])\. +", rest))  # 문장마다 한 줄
+                out += ["- " + _esc(x) for x in parts if x]
+                continue
+        out.append(_esc(ln))
+    return "\n".join(out)
+
+
 def _headlines(articles, ids, n_default=8, ko=None):
     picks = []
     for a in ([articles[i] for i in ids] if ids else articles[:n_default]):
@@ -101,8 +129,8 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
     head = TITLES[kind].format(t=f"{now:%y%m%d %H:%M}")
     if MOCK:
         head = "⚠️ [가짜 데이터 시험] 숫자와 뉴스는 모두 지어낸 것입니다\n\n" + head
-    text = head + "\n" + body + _headlines(articles, ids, ko=ko)
-    telegram.send_text(text)
+    text = _esc(head) + "\n" + _to_html(body) + _esc(_headlines(articles, ids, ko=ko))
+    telegram.send_text(text, html=True)
     _save(kind, body, now)
     return dates
 

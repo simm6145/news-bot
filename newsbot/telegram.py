@@ -6,7 +6,7 @@ TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 
-def send_text(text):
+def send_text(text, html=False):
     print("=" * 60)
     print(text)
     print("=" * 60)
@@ -26,9 +26,14 @@ def send_text(text):
     for c in chunks:
         if not c.strip():
             continue
-        r = requests.post(
-            f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-            data={"chat_id": CHAT, "text": c, "disable_web_page_preview": "true"},
-            timeout=30,
-        )
+        data = {"chat_id": CHAT, "text": c, "disable_web_page_preview": "true"}
+        if html:
+            data["parse_mode"] = "HTML"
+        r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", data=data, timeout=30)
+        if not r.ok and html:  # 서식 오류면 서식 없이 다시
+            print(f"[텔레그램 서식 오류, 서식 없이 다시 보냄] {r.text[:200]}")
+            import html as _h, re as _re
+            data.pop("parse_mode")
+            data["text"] = _h.unescape(_re.sub(r"</?b>", "", c))
+            r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", data=data, timeout=30)
         r.raise_for_status()
