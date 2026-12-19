@@ -50,6 +50,9 @@ def _cross_text(cross, t0, t1):
     return " · ".join(parts)
 
 
+ACCEL_SHARE, ACCEL_MIN, MAX_ACCEL = 0.8, 0.20, 4  # 강화 구간: 15분 변화가 기준×0.8 이상, 최대 4개
+
+
 def overnight_pivots(now=None):
     """어젯밤 21:00 ~ 오늘 06:15(KST) 나스닥100 선물 변곡점 글. 실패하면 ""."""
     now = now or dt.datetime.now(KST)
@@ -87,8 +90,8 @@ def overnight_pivots(now=None):
         if at is None or best < th:
             break
         idx = sorted(idx + [at])
-    lines = []
     segs = [(ys[b] - ys[a], max(5, int((closes[b][0] - closes[a][0]).total_seconds() // 60))) for a, b in zip(idx, idx[1:])]
+    items = []  # (봉 번호, 글, 구간 끝 봉 번호)
     for j, k in enumerate(idx[:-1]):
         chg, mins = segs[j]
         if j == 0:
@@ -99,10 +102,38 @@ def overnight_pivots(now=None):
                 kind = "상승 전환" if chg > 0 else "하락 전환"
             else:
                 kind = ("상승" if chg > 0 else "하락") + (" 가속" if abs(chg) / mins > abs(prev) / pm else " 둔화")
-        lines.append(f"- [{closes[k][0]:%H:%M}] {kind} (이후 {mins}분간 {chg:+.1f}%)")
-        ct = _cross_text(cross, closes[k][0], closes[idx[j + 1]][0])
+        items.append((k, f"- [{closes[k][0]:%H:%M}] {kind} (이후 {mins}분간 {chg:+.1f}%)", idx[j + 1]))
+    # 강화 구간: 큰 흐름 안에서 15분(3봉) 동안 기준의 80% 이상 움직인 곳 (재욱 12/19)
+    ath = max(ACCEL_SHARE * th, ACCEL_MIN)
+    hot = [t for t in range(3, len(ys)) if abs(ys[t] - ys[t - 3]) >= ath]
+    groups, cur = [], []
+    for t in hot:
+        if cur and (t - cur[-1] > 1 or (ys[t] - ys[t - 3] > 0) != (ys[cur[-1]] - ys[cur[-1] - 3] > 0)):
+            groups.append(cur)
+            cur = []
+        cur.append(t)
+    if cur:
+        groups.append(cur)
+    acc = []
+    for g in groups:
+        a, b = g[0] - 3, g[-1]
+        if any(abs((closes[a][0] - closes[k][0]).total_seconds()) <= 900 for k in idx[1:-1]):
+            continue
+        chg = ys[b] - ys[a]
+        seg = next((segs[j][0] for j, (x, y) in enumerate(zip(idx, idx[1:])) if x <= a < y), chg)
+        if (chg > 0) == (seg > 0):
+            kind = "상승 강화" if chg > 0 else "하락 강화"
+        else:
+            kind = "일시 반등" if chg > 0 else "일시 하락"
+        mins = int((closes[b][0] - closes[a][0]).total_seconds() // 60)
+        acc.append((abs(chg), (a, f"- [{closes[a][0]:%H:%M}] {kind} ({mins}분 {chg:+.1f}%)", b)))
+    acc = [x for _, x in sorted(acc, reverse=True)[:min(MAX_ACCEL, max(0, 10 - len(items)))]]
+    lines = []
+    for k, text, e in sorted(items + acc):
+        lines.append(text)
+        ct = _cross_text(cross, closes[k][0], closes[e][0])
         if ct:
             lines.append(f"    같은 구간: {ct}")
     print(f"  [변곡점] 변동폭 {rng:.2f}% → 기준 {th:.2f}%, {len(idx) - 1}개")
-    return (f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 밤사이 변동폭 {rng:.2f}% × 0.2 = 기준 {th:.2f}%, '같은 구간'은 다음 변곡점까지 눈에 띄게 같이 움직인 자산만)\n"
+    return (f"[나스닥100 선물 변곡점] (5분봉, 한국 시각, 밤사이 변동폭 {rng:.2f}% × 0.2 = 기준 {th:.2f}%, '강화/일시'는 큰 흐름 안의 15분 급변 구간(기준×0.8 이상), '같은 구간'은 그 구간 동안 눈에 띄게 같이 움직인 자산만)\n"
             + "\n".join(lines))
