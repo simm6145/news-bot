@@ -126,7 +126,8 @@ def overnight_pivots(now=None):
         else:
             kind = "일시 반등" if chg > 0 else "일시 하락"
         mins = int((closes[b][0] - closes[a][0]).total_seconds() // 60)
-        acc.append((abs(chg), (a, f"- [{closes[a][0]:%H:%M}] {kind} ({mins}분 {chg:+.1f}%)", b)))
+        st = max(range(a + 1, b + 1), key=lambda t: abs(ys[t] - ys[t - 1]))  # 가장 가파른 5분
+        acc.append((abs(chg), (a, f"- [{closes[a][0]:%H:%M}] {kind} ({mins}분 {chg:+.1f}%, 가장 가파른 때 {closes[st - 1][0]:%H:%M})", b)))
     acc = [x for _, x in sorted(acc, reverse=True)[:min(MAX_ACCEL, max(0, 10 - len(items)))]]
     lines = []
     for k, text, e in sorted(items + acc):
