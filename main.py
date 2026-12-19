@@ -177,8 +177,10 @@ def main():
     if already_sent({"morning": "kr_morning" if dt.datetime.now(KST).weekday() < 5 else "us", "close": "kr_close"}.get(mode, mode)):
         return
     if mode == "morning":
-        make("us", "us", "us", hours=16)
-        if dt.datetime.now(KST).weekday() < 5:  # 토요일 아침은 미국 마감 정리만 (국내 장 없음)
+        wd = dt.datetime.now(KST).weekday()
+        if wd != 0:  # 월요일 아침엔 밤사이 미국장이 없음 (토요일 아침에 이미 보냄)
+            make("us", "us", "us", hours=16)
+        if wd < 5:  # 토요일 아침은 미국 마감 정리만 (국내 장 없음)
             make("kr_morning", "kr", "kr", hours=16)
     elif mode == "close":
         if not (MOCK or FORCE) and not korea_open_today():
