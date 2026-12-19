@@ -174,11 +174,12 @@ def already_sent(kind):
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "morning"
-    if already_sent({"morning": "kr_morning", "close": "kr_close"}.get(mode, mode)):
+    if already_sent({"morning": "kr_morning" if dt.datetime.now(KST).weekday() < 5 else "us", "close": "kr_close"}.get(mode, mode)):
         return
     if mode == "morning":
         make("us", "us", "us", hours=16)
-        make("kr_morning", "kr", "kr", hours=16)
+        if dt.datetime.now(KST).weekday() < 5:  # 토요일 아침은 미국 마감 정리만 (국내 장 없음)
+            make("kr_morning", "kr", "kr", hours=16)
     elif mode == "close":
         if not (MOCK or FORCE) and not korea_open_today():
             print("오늘은 국내 휴장일로 보여 보내지 않습니다.")
