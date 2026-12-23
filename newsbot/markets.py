@@ -4,9 +4,9 @@ import re
 
 # (표시 이름, 야후 파이낸스 코드, 종류)  종류: yield=금리(bp 변화), pct=등락률, won=원화 변화
 US = [
-    ("미 10년물", "^TNX", "yield"),
-    ("S&P500", "^GSPC", "pct"),
+    ("S&P500", "^GSPC", "pct"),  # 지수 먼저, 금리 다음 (재욱 12/23)
     ("나스닥", "^IXIC", "pct"),
+    ("미 10년물", "^TNX", "yield"),
     ("SOX", "^SOX", "pct"),
     ("WTI", "CL=F", "usd"),
     ("VIX", "^VIX", "pct"),
@@ -246,7 +246,8 @@ def get_indicators(which, mock=False, detail=False):
         return INDICATORS[which], {}
     if which == "us":
         lines, dates = _yahoo(US)
-        return lines[:1] + _us2y() + lines[1:], dates
+        i = next((k + 1 for k, ln in enumerate(lines) if ln.startswith("미 10년물")), len(lines))
+        return lines[:i] + _us2y() + lines[i:], dates
     lines, dates = _yahoo(KR)
     extra = (_intraday_kospi() + _sectors() + _kr_yields()) if detail else []
     return lines + _flows() + extra, dates

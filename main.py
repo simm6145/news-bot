@@ -123,9 +123,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
         articles = _count_outlets(articles)
 
     extra = ""
-    if kind == "us" and not MOCK:
-        from newsbot.pivots import overnight_pivots
-        extra = overnight_pivots(now)
+    # 미국 마감 정리에서 변곡점 제외 (재욱 12/23: 변곡점은 PC 속보가 맡음)
     body, ids, ko = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}", extra)
     if body is None:
         if MOCK:
