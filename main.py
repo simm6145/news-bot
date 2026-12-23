@@ -172,6 +172,11 @@ def already_sent(kind):
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "morning"
+    if mode == "check":  # 지표 숫자만 확인 (AI·텔레그램 없음, 비용 0원)
+        for w in ("us", "kr"):
+            lines, dates = get_indicators(w, mock=MOCK)
+            print(w, dates, *lines, sep="\n  ")
+        return
     if already_sent({"morning": "kr_morning" if dt.datetime.now(KST).weekday() < 5 else "us", "close": "kr_close"}.get(mode, mode)):
         return
     if mode == "morning":

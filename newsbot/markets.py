@@ -33,14 +33,34 @@ def _fmt(name, last, prev, kind):
 
 
 def _yahoo(items):
+    """마지막 값과 '직전 거래일' 종가로 등락을 계산합니다.
+
+    12/24 미국 마감 정리에서 야후 일봉에 12/22 줄이 빠져 등락이 이틀치로 계산된 일이 있었음
+    → 직전 종가는 야후 시세(quote)의 regularMarketPreviousClose를 먼저 쓰고,
+      일봉은 같은 날짜 중복을 없앤 뒤 예비로만 씁니다. 둘이 다르면 로그에 남깁니다.
+    """
     import yfinance as yf
     out, last_dates = [], {}
     for name, code, kind in items:
         try:
-            h = yf.Ticker(code).history(period="10d", auto_adjust=False)["Close"].dropna()
+            t = yf.Ticker(code)
+            h = t.history(period="10d", auto_adjust=False)["Close"].dropna()
+            h = h[~h.index.normalize().duplicated(keep="last")]
             if len(h) < 2:
                 raise ValueError("자료 부족")
-            out.append(_fmt(name, float(h.iloc[-1]), float(h.iloc[-2]), kind))
+            last, prev = float(h.iloc[-1]), float(h.iloc[-2])
+            src = f"일봉 {h.index[-2].date()}→{h.index[-1].date()}"
+            try:
+                q = t.info or {}
+                qp, ql = q.get("regularMarketPreviousClose"), q.get("regularMarketPrice")
+                if qp and ql:
+                    if abs(float(ql) / last - 1) > 0.0005 or abs(float(qp) / prev - 1) > 0.0005:
+                        print(f"  [지표 차이] {name}: 일봉 {prev:.4f}→{last:.4f} / 시세 {float(qp):.4f}→{float(ql):.4f} ({src}) → 시세 사용")
+                    last, prev, src = float(ql), float(qp), "시세"
+            except Exception as e:
+                print(f"  [시세 못 받음, 일봉 사용] {name}: {type(e).__name__} {e}")
+            print(f"  {name}: {prev:.4f}→{last:.4f} ({src})")
+            out.append(_fmt(name, last, prev, kind))
             last_dates[name] = h.index[-1].date()
         except Exception as e:
             print(f"  [지표 건너뜀] {name}: {type(e).__name__} {e}")
