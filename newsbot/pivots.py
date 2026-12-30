@@ -103,7 +103,7 @@ def overnight_pivots(now=None):
             else:
                 kind = ("상승" if chg > 0 else "하락") + (" 가속" if abs(chg) / mins > abs(prev) / pm else " 둔화")
         items.append((k, f"- [{closes[k][0]:%H:%M}] {kind} (이후 {mins}분간 {chg:+.1f}%)", idx[j + 1]))
-    # 강화 구간: 큰 흐름 안에서 15분(3봉) 동안 기준의 80% 이상 움직인 곳 (재욱 12/19)
+    # 강화 구간: 큰 흐름 안에서 15분(3봉) 동안 기준의 80% 이상 움직인 곳 (사용자 12/19)
     ath = max(ACCEL_SHARE * th, ACCEL_MIN)
     hot = [t for t in range(3, len(ys)) if abs(ys[t] - ys[t - 3]) >= ath]
     groups, cur = [], []

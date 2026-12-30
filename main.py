@@ -108,7 +108,7 @@ def _headlines(articles, ids, n_default=8, ko=None):
         return ""
     lines = ["", "", "📰 헤드라인"]
     ko = ko or {}
-    for k, a in enumerate(picks, 1):  # 링크는 넣지 않음 (재욱 12/16)
+    for k, a in enumerate(picks, 1):  # 링크는 넣지 않음 (사용자 12/16)
         lines.append(f"{k}. [{a['src']}] {ko.get(a['title'], a['title'])}")
     return "\n".join(lines)
 
@@ -123,7 +123,7 @@ def make(kind, ind_kind, news_kind, hours, per_feed=None):
         articles = _count_outlets(articles)
 
     extra = ""
-    # 미국 마감 정리에서 변곡점 제외 (재욱 12/23: 변곡점은 PC 속보가 맡음)
+    # 미국 마감 정리에서 변곡점 제외 (사용자 12/23: 변곡점은 PC 속보가 맡음)
     body, ids, ko = ai.write_note(kind, indicators, articles, _prev(kind), f"{now:%Y-%m-%d %H:%M}", extra)
     if body is None:
         if MOCK:
@@ -194,7 +194,7 @@ def main():
         # 금요일 미국 마감(토 06시 KST) 이후 ~ 지금(일 21시). 여유 있게 40시간.
         make("weekend", None, "all", hours=40, per_feed=30)
     elif mode == "topics":
-        # 평일 07:30. 월요일은 주말 포함(금 07:30 이후 72시간, 재욱 12/18), 나머지는 24시간
+        # 평일 07:30. 월요일은 주말 포함(금 07:30 이후 72시간, 사용자 12/18), 나머지는 24시간
         monday = dt.datetime.now(KST).weekday() == 0
         make("topics", None, "topics", hours=72 if monday else 24, per_feed=25 if monday else 15)
     else:
